@@ -2,6 +2,7 @@ package view
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,7 +21,10 @@ const (
 type App struct {
 	App                 *tview.Application
 	Pages               *tview.Pages
-	PagesContainer      *tview.Flex  // Container for pages with border title
+	PagesContainer      *tview.Flex // Borderless container for pages
+	PageTitleBar        *tview.Grid // Thin title line above the page content
+	PageTitleText       *tview.TextView
+	PageTitleRule       *tview.TextView
 	startTime           time.Time    // Start time of the application
 	CurrentTableView    *tview.Table // Points to current table view
 	FirstRenderComplete bool
@@ -32,10 +36,12 @@ type App struct {
 	MainFlex                *tview.Flex
 	FooterGrid              *tview.Grid
 
-	// Footer
-	HeaderLineOne   *tview.TextView
-	HeaderLineTwo   *tview.TextView
-	HeaderLineThree *tview.TextView
+	// Header status area
+	HeaderLineOne    *tview.TextView
+	HeaderLineTwo    *tview.TextView
+	headerStatusMu   sync.Mutex
+	headerErrorText  string
+	headerNotifyText string
 
 	// Current tab indicators
 	TabNodesBox         *tview.TextView
@@ -152,76 +158,102 @@ func (a *App) SetupViews() {
 	{ // Header lines
 		a.HeaderLineOne = tview.NewTextView().
 			SetDynamicColors(true).
-			SetTextAlign(tview.AlignLeft)
+			SetTextAlign(tview.AlignLeft).
+			SetWrap(false)
 
-		// Combined status line
+		// Combined errors + notifications status line
 		a.HeaderLineTwo = tview.NewTextView().
 			SetDynamicColors(true).
 			SetTextAlign(tview.AlignLeft).
-			SetWrap(true)
-
-		a.HeaderLineThree = tview.NewTextView().
-			SetDynamicColors(true).
-			SetTextAlign(tview.AlignCenter)
-
+			SetWrap(false)
 	}
 
-	{ // Current tab boxes
-		a.TabNodesBox = tview.NewTextView().
-			SetText("(1) Nodes              [scontrol]")
-		a.TabJobsBox = tview.NewTextView().
-			SetText("(2) Jobs queue         [scontrol]")
-		a.TabAccountingBox = tview.NewTextView().
-			SetText("(3) Jobs accounting    [sacct]")
-		a.TabAccountingMgrBox = tview.NewTextView().
-			SetText("(4) Accounting manager [sacctmgr]")
-		a.TabSchedulerBox = tview.NewTextView().
-			SetText("(5) Scheduler          [sdiag]")
-		a.TabAssocLimitsBox = tview.NewTextView().
-			SetText("(6) Assoc limits       [scontrol]")
+	{ // Current tab boxes - rendered as one compact horizontal strip
+		a.TabNodesBox = tview.NewTextView()
+		a.TabJobsBox = tview.NewTextView()
+		a.TabAccountingBox = tview.NewTextView()
+		a.TabAccountingMgrBox = tview.NewTextView()
+		a.TabSchedulerBox = tview.NewTextView()
+		a.TabAssocLimitsBox = tview.NewTextView()
+	}
 
-		// If sacct disabled, blank out those rows
-		if !config.SacctEnabled {
-			a.TabAccountingBox.SetText("")
-			a.TabAccountingMgrBox.SetText("")
+	tabBar := tview.NewFlex().SetDirection(tview.FlexColumn)
+	tabCount := 0
+	addTab := func(tab *tview.TextView, label string) {
+		if tabCount > 0 {
+			separator := tview.NewTextView().
+				SetText("│").
+				SetTextColor(pagesBorderColor)
+			tabBar.AddItem(separator, 1, 0, false)
 		}
+		tab.SetText(label).
+			SetTextAlign(tview.AlignCenter)
+		// Equal-width segments fill the full right-hand width.
+		tabBar.AddItem(tab, 0, 1, false)
+		tabCount++
 	}
 
-	// Create a grid for the tabs
-	tabGrid := tview.NewGrid().
-		AddItem(a.TabNodesBox, FRST_ROW, FRST_COL, 1, 1, 1, 0, false).
-		AddItem(a.TabJobsBox, SCND_ROW, FRST_COL, 1, 1, 1, 0, false).
-		AddItem(a.TabAccountingBox, THRD_ROW, FRST_COL, 1, 1, 1, 0, false).
-		AddItem(a.TabAccountingMgrBox, FRTH_ROW, FRST_COL, 1, 1, 1, 0, false).
-		AddItem(a.TabSchedulerBox, FFTH_ROW, FRST_COL, 1, 1, 1, 0, false).
-		AddItem(a.TabAssocLimitsBox, SXTH_ROW, FRST_COL, 1, 1, 1, 0, false)
+	// Keep panes in a fixed order; active state is indicated only by background color.
+	addTab(a.TabNodesBox, "1 Nodes")
+	addTab(a.TabJobsBox, "2 Jobs")
+	if config.SacctEnabled {
+		addTab(a.TabAccountingBox, "3 Sacct")
+		addTab(a.TabAccountingMgrBox, "4 Sacctmgr")
+	} else {
+		a.TabAccountingBox.SetText("")
+		a.TabAccountingMgrBox.SetText("")
+	}
+	addTab(a.TabSchedulerBox, "5 Sdiag")
+	addTab(a.TabAssocLimitsBox, "6 Assoc limits")
+
+	verticalDivider := tview.NewTextView().
+		SetText("│\n│\n│\n│").
+		SetTextColor(pagesBorderColor)
+
+	horizontalRule := tview.NewTextView().
+		SetText(strings.Repeat("─", 500)).
+		SetTextColor(pagesBorderColor)
+
+	tabRule := tview.NewTextView().
+		SetText(strings.Repeat("─", 500)).
+		SetTextColor(pagesBorderColor).
+		SetWrap(false)
 
 	a.HeaderGrid = tview.NewGrid().
-		SetColumns(-1, -2, -1).
-		SetBorders(true).
+		SetRows(4, 1).
+		SetColumns(38, 1, -1).
 		AddItem(a.HeaderGridInnerContents, FRST_ROW, FRST_COL, 1, 1, 0, 0, false).
+		AddItem(verticalDivider, FRST_ROW, SCND_COL, 1, 1, 0, 0, false).
 		AddItem(
 			tview.NewGrid().
-				SetRows(-1, -2, -1).
-				AddItem(a.HeaderLineOne, FRST_ROW, FRST_COL, 1, 1, 0, 0, false).
-				AddItem(a.HeaderLineTwo, SCND_ROW, FRST_COL, 1, 1, 0, 0, false).
-				AddItem(a.HeaderLineThree, THRD_ROW, FRST_COL, 1, 1, 0, 0, false),
-			FRST_ROW, SCND_COL, 1, 1, 0, 0, false).
-		AddItem(tabGrid, FRST_ROW, THRD_COL, 1, 1, 0, 0, false)
+				SetRows(1, 1, 1, 1).
+				AddItem(tabBar, FRST_ROW, FRST_COL, 1, 1, 0, 0, false).
+				AddItem(tabRule, SCND_ROW, FRST_COL, 1, 1, 0, 0, false).
+				AddItem(a.HeaderLineOne, THRD_ROW, FRST_COL, 1, 1, 0, 0, false).
+				AddItem(a.HeaderLineTwo, FRTH_ROW, FRST_COL, 1, 1, 0, 0, false),
+			FRST_ROW, THRD_COL, 1, 1, 0, 0, false).
+		AddItem(horizontalRule, SCND_ROW, FRST_COL, 1, 3, 0, 0, false)
+
+	// Thin title line above the table, with the search box placed on the same row.
+	line := strings.Repeat("─", 500)
+	a.PageTitleText = tview.NewTextView().
+		SetDynamicColors(false).
+		SetTextAlign(tview.AlignLeft).
+		SetTextColor(generalTextColor).
+		SetWrap(false)
+	a.PageTitleRule = tview.NewTextView().
+		SetText(line).
+		SetTextColor(pagesBorderColor).
+		SetWrap(false)
+	a.PageTitleBar = tview.NewGrid().SetRows(1)
 
 	a.PagesContainer = tview.NewFlex().SetDirection(tview.FlexRow)
-
-	a.PagesContainer.AddItem(a.Pages, 0, 30, true).
-		SetBorder(true).
-		SetBorderStyle(
-			tcell.StyleDefault.
-				Foreground(pagesBorderColor).
-				Background(generalBackgroundColor),
-		)
+	a.PagesContainer.AddItem(a.Pages, 0, 1, true)
 
 	// Main grid layout, implemented with Flex
 	a.MainFlex = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(a.HeaderGrid, 8, 0, false).
+		AddItem(a.HeaderGrid, 5, 0, false).
+		AddItem(a.PageTitleBar, 1, 0, false).
 		AddItem(a.PagesContainer, 0, 1, true)
 
 	a.MainFlex.SetBorder(true).
@@ -231,9 +263,9 @@ func (a *App) SetupViews() {
 
 	{ // Nodes View
 		a.NodesView = NewStuiView(
-			"Nodes",
+			"Nodes [scontrol]",
 			a.NodesProvider,
-			a.PagesContainer.SetTitle,
+			a.SetPageTitle,
 			a.UpdateHeaderLineTwo,           // errors
 			a.UpdateHeaderLineOne,           // data updates notify
 			a.copyCellToClipBoard,           // func to run when a data cell is clicked
@@ -250,9 +282,9 @@ func (a *App) SetupViews() {
 
 	{ // Jobs View
 		a.JobsView = NewStuiView(
-			"Jobs",
+			"Jobs queue [scontrol]",
 			a.JobsProvider,
-			a.PagesContainer.SetTitle,
+			a.SetPageTitle,
 			a.UpdateHeaderLineTwo,           // errors
 			a.UpdateHeaderLineOne,           // data updates notify
 			a.copyCellToClipBoard,           // func to run when a data cell is clicked
@@ -272,9 +304,9 @@ func (a *App) SetupViews() {
 		// This way we do not need to gate our code everywhere to check for
 		// whether it's enabled, just to avoid segfaults.
 		a.SacctMgrView = NewStuiView(
-			model.SACCTMGR_TABLE_ENTITIES[0], // First type of entity to start with
+			config.SacctMgrCurrentEntity+" [sacctmgr]",
 			a.SacctMgrProvider,
-			a.PagesContainer.SetTitle,
+			a.SetPageTitle,
 			a.UpdateHeaderLineTwo, // errors
 			a.UpdateHeaderLineOne, // data updates notify
 			//a.copyToClipBoard,               // func to run when a data cell is clicked
@@ -289,9 +321,9 @@ func (a *App) SetupViews() {
 		}
 
 		a.SacctView = NewStuiView(
-			"Jobs Accounting",
+			"Jobs accounting [sacct]",
 			a.SacctProvider,
-			a.PagesContainer.SetTitle,
+			a.SetPageTitle,
 			a.UpdateHeaderLineTwo,           // errors
 			a.UpdateHeaderLineOne,           // data updates notify
 			a.copyCellToClipBoard,           // func to run when a data cell is clicked
@@ -309,9 +341,9 @@ func (a *App) SetupViews() {
 
 	{ // Assoc limits view (scontrol show assoc_mgr)
 		a.AssocLimitsView = NewStuiView(
-			config.AssocLimitsCurrentEntity,
+			config.AssocLimitsCurrentEntity+" [scontrol show assoc_mgr]",
 			a.AssocLimitsProvider,
-			a.PagesContainer.SetTitle,
+			a.SetPageTitle,
 			a.UpdateHeaderLineTwo,
 			a.UpdateHeaderLineOne,
 			a.copyCellToClipBoard,
@@ -442,7 +474,7 @@ func (a *App) ActivatePage(page string) {
 			}
 			a.App.SetFocus(a.NodesView.Table)
 			a.setupSortSelectorOptions(a.NodesProvider, a.NodesView.sortColumn)
-			a.PagesContainer.SetTitle(a.NodesView.completeTitle)
+			a.SetPageTitle(a.NodesView.completeTitle)
 			go a.App.QueueUpdateDraw(func() {
 				a.NodesView.FetchIfStaleAndRender(config.RefreshInterval)
 			})
@@ -463,7 +495,7 @@ func (a *App) ActivatePage(page string) {
 			}
 			a.App.SetFocus(a.JobsView.Table)
 			a.setupSortSelectorOptions(a.JobsProvider, a.JobsView.sortColumn)
-			a.PagesContainer.SetTitle(a.JobsView.completeTitle)
+			a.SetPageTitle(a.JobsView.completeTitle)
 			go a.App.QueueUpdateDraw(func() {
 				a.JobsView.FetchIfStaleAndRender(config.RefreshInterval)
 			})
@@ -485,7 +517,7 @@ func (a *App) ActivatePage(page string) {
 				}
 				a.App.SetFocus(a.SacctView.Table)
 				a.setupSortSelectorOptions(a.SacctProvider, a.SacctView.sortColumn)
-				a.PagesContainer.SetTitle(a.SacctView.completeTitle)
+				a.SetPageTitle(a.SacctView.completeTitle)
 				go a.App.QueueUpdateDraw(func() {
 					a.SacctView.FetchIfStaleAndRender(config.RefreshInterval)
 				})
@@ -507,7 +539,7 @@ func (a *App) ActivatePage(page string) {
 				}
 				a.App.SetFocus(a.SacctMgrView.Table)
 				a.setupSortSelectorOptions(a.SacctMgrProvider, a.SacctMgrView.sortColumn)
-				a.PagesContainer.SetTitle(a.SacctMgrView.completeTitle)
+				a.SetPageTitle(a.SacctMgrView.completeTitle)
 				go a.App.QueueUpdateDraw(func() {
 					a.SacctMgrView.FetchIfStaleAndRender(config.RefreshInterval)
 				})
@@ -528,7 +560,7 @@ func (a *App) ActivatePage(page string) {
 			}
 			a.App.SetFocus(a.AssocLimitsView.Table)
 			a.setupSortSelectorOptions(a.AssocLimitsProvider, a.AssocLimitsView.sortColumn)
-			a.PagesContainer.SetTitle(a.AssocLimitsView.completeTitle)
+			a.SetPageTitle(a.AssocLimitsView.completeTitle)
 			go a.App.QueueUpdateDraw(func() {
 				a.AssocLimitsView.FetchIfStaleAndRender(config.RefreshInterval)
 			})
@@ -536,7 +568,7 @@ func (a *App) ActivatePage(page string) {
 	case config.SDIAG_PAGE:
 		{
 			a.SwitchToPage(config.SDIAG_PAGE)
-			a.PagesContainer.SetTitle(" Scheduler status (sdiag) ")
+			a.SetPageTitle(" Scheduler status (sdiag) ")
 			a.CurrentTableView = nil
 			a.HideSearchBox()
 			a.SetHeaderGridInnerContents(tview.NewBox())

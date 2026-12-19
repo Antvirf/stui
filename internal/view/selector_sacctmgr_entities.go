@@ -53,7 +53,7 @@ func (a *App) applySacctMgrEntitySelector(entity string) func() {
 		config.SacctMgrCurrentEntity = entity
 		a.SacctMgrProvider.Fetch()
 		if a.FirstRenderComplete {
-			a.SacctMgrView.SetTitleHeader(entity)
+			a.SacctMgrView.SetTitleHeader(entity + " [sacctmgr]")
 			a.setupSortSelectorOptions(a.SacctMgrProvider, a.SacctMgrView.sortColumn)
 			a.SacctMgrView.Render()
 			_, frontPage := a.Pages.GetFrontPage()

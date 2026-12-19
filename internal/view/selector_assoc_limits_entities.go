@@ -51,7 +51,7 @@ func (a *App) applyAssocLimitsEntitySelector(entity string) func() {
 		if a.AssocLimitsView != nil {
 			a.AssocLimitsView.Selection = map[string]bool{}
 			a.AssocLimitsView.SetFilter(entity)
-			a.AssocLimitsView.SetTitleHeader(entity)
+			a.AssocLimitsView.SetTitleHeader(entity + " [scontrol show assoc_mgr]")
 		}
 		if a.FirstRenderComplete {
 			a.setupSortSelectorOptions(a.AssocLimitsProvider, a.AssocLimitsView.sortColumn)
