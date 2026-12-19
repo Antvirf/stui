@@ -56,41 +56,13 @@ func getSacctMgrDataWithTimeout(command string, timeout time.Duration, columns *
 
 	logger.Debugf("sacctmgr: completed in %dms: %s", execTime, fullCommand)
 
-	rawRows := []map[string]string{}
+	plan := newParsePlan(columns)
+	var rawRows [][]string
 	if config.SacctMgrCurrentEntity == SACCT_RUNAWAYJOBS_ENTITY {
-		rawRows = parseSacctMgrRunawayJobsOutput(out)
+		rawRows = parseSacctMgrRunawayJobsOutput(out, plan)
 	} else {
-		rawRows = parseSacctOutput(out, SACCTMGR_DELIMITER)
+		rawRows = parseSacctOutput(out, SACCTMGR_DELIMITER, plan)
 	}
 
-	var rows [][]CellValue
-	for _, rawRow := range rawRows {
-		// Each row will have all of its fields, no filtering
-		row := make([]CellValue, len(*columns))
-		for j := range *columns {
-			// Access elements by index so we modify the original
-			col := &(*columns)[j]
-
-			// Get raw value and determine field type
-			rawValue := safeGetFromMap(rawRow, col.DisplayName)
-			fieldType := GetFieldType(col.DisplayName)
-			row[j] = parseTypedValue(rawValue, fieldType)
-
-			// Update column width based on display value
-			if computeColumnWidths {
-				displayLen := len(row[j].Display())
-				col.Width = min(
-					max(displayLen, col.Width),
-					config.MaximumColumnWidth,
-				)
-			}
-		}
-		rows = append(rows, row)
-	}
-
-	return &TableData{
-		Headers:             columns,
-		Rows:                rows,
-		RowsAsSingleStrings: convertRowsToRowsAsSingleStrings(rows, columns),
-	}, nil
+	return buildTableDataFromRawRows(rawRows, plan, columns, computeColumnWidths), nil
 }
