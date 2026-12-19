@@ -9,76 +9,98 @@ import (
 	"github.com/antvirf/stui/internal/logger"
 )
 
-// safeGetFromMap retrieves a value from a map by key, returning an empty string if the key does not exist
-func safeGetFromMap(input map[string]string, key string) string {
-	value, exists := input[key]
-	if exists {
-		return value
-	}
-	return ""
-}
-
-// parseScontrolOutput parses the scontrol show output into a slice of maps
-func parseScontrolOutput(output string) (entries []map[string]string) {
-	for _, line := range strings.Split(output, "\n") {
-		// Trim surrounding whitespace and ignore empty lines
-		line = strings.TrimSpace(line)
+// parseScontrolOutput parses scontrol's one-line key=value output into rows
+// aligned to plan.rawKeys, extracting only fields referenced by the plan.
+func parseScontrolOutput(output string, plan *parsePlan) (entries [][]string) {
+	entries = make([][]string, 0, strings.Count(output, "\n")+1)
+	for lineStart := 0; lineStart < len(output); {
+		lineEnd := strings.IndexByte(output[lineStart:], '\n')
+		if lineEnd == -1 {
+			lineEnd = len(output)
+		} else {
+			lineEnd += lineStart
+		}
+		line := strings.TrimSpace(output[lineStart:lineEnd])
+		lineStart = lineEnd + 1
 		if line == "" {
 			continue
 		}
 
-		// Parse key=value pairs into current entry
-		currentEntry := make(map[string]string)
-		pairs := strings.Fields(line)
-		for i, pair := range pairs {
-			if idx := strings.Index(pair, "="); idx > 0 {
-				key := pair[:idx]
-				value := pair[idx+1:]
-				// Special handling for "Reason" key
-				// ... as long as it's the last pair on this line
-				// ... which we confirm by ensuring there are no more '='
-				if key == "Reason" && !strings.Contains(
-					strings.Join(pairs[i+1:], " ")[idx+1:],
-					"=",
-				) {
-					// Capture everything after "Reason=" since it's the last key
-					// and can contain arbitrary whitespaces and other characters.
-					value = strings.Join(pairs[i:], " ")[idx+1:]
-				}
+		row := make([]string, len(plan.rawKeys))
+		hasAnyPair := false
+		for i := 0; i < len(line); {
+			for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+				i++
+			}
+			if i >= len(line) {
+				break
+			}
+			tokStart := i
+			for i < len(line) && line[i] != ' ' && line[i] != '\t' {
+				i++
+			}
+			eq := strings.IndexByte(line[tokStart:i], '=')
+			if eq <= 0 {
+				continue
+			}
+			hasAnyPair = true
 
-				currentEntry[key] = value
+			key := line[tokStart : tokStart+eq]
+			valStart := tokStart + eq + 1
+			valEnd := i
+			isReasonRest := false
+			if key == "Reason" && !strings.ContainsRune(line[i:], '=') {
+				// Reason is the last field and may contain arbitrary whitespace.
+				valEnd = len(line)
+				isReasonRest = true
+				i = len(line)
+			}
+			if slot, ok := plan.keyIndexes[key]; ok {
+				value := line[valStart:valEnd]
+				if isReasonRest {
+					value = strings.Join(strings.Fields(value), " ")
+				}
+				row[slot] = value
 			}
 		}
 		// Only add entries that contain at least 1 key=value pair
-		if len(currentEntry) != 0 {
-			entries = append(entries, currentEntry)
+		if hasAnyPair {
+			entries = append(entries, row)
 		}
 	}
 	return entries
 }
 
-// parseScontrolJobsOutput parses the scontrol show job output into a slice of maps
-func parseScontrolJobsOutput(output string) (jobs []map[string]string) {
-	for _, job := range strings.Split(output, "\n\n") {
-		currentJob := make(map[string]string)
-
-		// Trim surrounding whitespace and ignore empty lines
-		job = strings.TrimSpace(job)
-		if job == "" {
+// parseScontrolJobsOutput parses the scontrol show job output into rows
+// aligned to plan.rawKeys, extracting only fields referenced by the plan.
+func parseScontrolJobsOutput(output string, plan *parsePlan) (jobs [][]string) {
+	jobs = make([][]string, 0, strings.Count(output, "\n\n")+1)
+	for blockStart := 0; blockStart < len(output); {
+		relEnd := strings.Index(output[blockStart:], "\n\n")
+		var block string
+		if relEnd == -1 {
+			block = output[blockStart:]
+			blockStart = len(output)
+		} else {
+			block = output[blockStart : blockStart+relEnd]
+			blockStart += relEnd + 2
+		}
+		block = strings.TrimSpace(block)
+		if block == "" {
 			continue
 		}
 
-		// At this point, we have a multiline block of data for a particular job
-		// We split them by newline, which gives us a slice of strings that are
-		// of two types:
-		// Multiple fields in the string, e.g.: RunTime=00:00:30 TimeLimit=UNLIMITED TimeMin=N/A
-		// Single field in the string, e.g.: Comment=this is a multi word comment of job-general-5
-		//
-		// Single field lines are special cases; multiple field lines are the general case.
-
-		for _, line := range strings.Split(job, "\n") {
-			// Trim surrounding whitespace and ignore empty lines
-			line = strings.TrimSpace(line)
+		row := make([]string, len(plan.rawKeys))
+		hasAnyPair := false
+		for lineStart := 0; lineStart < len(block); {
+			lineEnd := strings.IndexByte(block[lineStart:], '\n')
+			if lineEnd == -1 {
+				lineEnd = len(block)
+			} else {
+				lineEnd += lineStart
+			}
+			line := strings.TrimSpace(block[lineStart:lineEnd])
+			lineStart = lineEnd + 1
 			if line == "" {
 				continue
 			}
@@ -95,95 +117,148 @@ func parseScontrolJobsOutput(output string) (jobs []map[string]string) {
 			// Special case handling: First line of a job with ID, Array info, and Job name
 			// This needs special handling as JobName may have spaces, for example:
 			// JobId=11111 ArrayJobId=888888 ArrayTaskId=1 JobName=Name with spaces in it
-			// Our check for this line uses hardcoded keys, hence the code block does too.
 			if strings.Contains(line, "JobId=") && strings.Contains(line, "JobName=") {
 				jobNameIndex := strings.Index(line, " JobName=")
-				currentJob["JobName"] = line[jobNameIndex+9:]
-
-				// The data before JobName can be processed normally, so we let the usual logic handle it
-				// and do *not* do `continue` here.
-				line = line[:jobNameIndex]
+				if jobNameIndex >= 0 {
+					hasAnyPair = true
+					if slot, ok := plan.keyIndexes["JobName"]; ok {
+						row[slot] = line[jobNameIndex+9:]
+					}
+					line = line[:jobNameIndex]
+				}
 			}
 
 			// Special case handling: Fields on a single line
 			if isSingleFieldLine {
-				// Split by the first =
-				if idx := strings.Index(line, "="); idx > 0 {
+				if idx := strings.IndexByte(line, '='); idx > 0 {
+					hasAnyPair = true
 					key := line[:idx]
-					value := line[idx+1:]
-					currentJob[key] = strings.TrimSpace(value)
+					if slot, ok := plan.keyIndexes[key]; ok {
+						row[slot] = strings.TrimSpace(line[idx+1:])
+					}
 					continue
 				}
 			}
 
-			// Otherwise, deal with as normal
-			// Parse key=value pairs into current entry
-			pairs := strings.Fields(line)
-			for _, pair := range pairs {
-				if idx := strings.Index(pair, "="); idx > 0 {
-					key := pair[:idx]
-					value := pair[idx+1:]
-
-					currentJob[key] = value
+			// Otherwise, deal with as normal: parse key=value pairs
+			for i := 0; i < len(line); {
+				for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+					i++
+				}
+				if i >= len(line) {
+					break
+				}
+				tokStart := i
+				for i < len(line) && line[i] != ' ' && line[i] != '\t' {
+					i++
+				}
+				eq := strings.IndexByte(line[tokStart:i], '=')
+				if eq <= 0 {
+					continue
+				}
+				hasAnyPair = true
+				key := line[tokStart : tokStart+eq]
+				if slot, ok := plan.keyIndexes[key]; ok {
+					row[slot] = line[tokStart+eq+1 : i]
 				}
 			}
 		}
 		// Only add entries that contain at least 1 key=value pair
-		if len(currentJob) != 0 {
-			jobs = append(jobs, currentJob)
+		if hasAnyPair {
+			jobs = append(jobs, row)
 		}
 	}
 
 	return jobs
 }
 
-// parseSacctOutput parses the sacct/sacctmgr output into a slice of maps
-func parseSacctOutput(output string, delimiter string) (entries []map[string]string) {
-	lines := strings.Split(output, "\n")
-	if len(lines) < 2 {
-		return entries // Return empty if there are no rows or only a header
+// parseSacctOutput parses delimited sacct/sacctmgr output into rows aligned to
+// plan.rawKeys, extracting only fields referenced by the plan.
+func parseSacctOutput(output string, delimiter string, plan *parsePlan) (entries [][]string) {
+	headerEnd := strings.IndexByte(output, '\n')
+	if headerEnd == -1 {
+		return nil // No rows, only a header or empty output
 	}
 
-	// Parse the header
-	header := strings.Split(lines[0], delimiter)
+	// Parse the header once and map each output column to a plan slot.
+	header := strings.Split(output[:headerEnd], delimiter)
+	fieldSlots := make([]int, len(header))
+	for i, key := range header {
+		fieldSlots[i] = -1
+		if slot, ok := plan.keyIndexes[key]; ok {
+			fieldSlots[i] = slot
+		}
+	}
 
-	// Parse the data rows
-	for _, line := range lines[1:] {
-		line = strings.TrimSpace(line)
+	entries = make([][]string, 0, strings.Count(output, "\n"))
+	for lineStart := headerEnd + 1; lineStart < len(output); {
+		lineEnd := strings.IndexByte(output[lineStart:], '\n')
+		if lineEnd == -1 {
+			lineEnd = len(output)
+		} else {
+			lineEnd += lineStart
+		}
+		line := strings.TrimSpace(output[lineStart:lineEnd])
+		lineStart = lineEnd + 1
 		if line == "" {
-			continue // Skip empty lines
+			continue
 		}
 
-		// Split the line into fields
-		fields := strings.Split(line, delimiter)
-		if len(fields) != len(header) {
-			continue // Skip rows that don't match the header length, if we get some random garbage
+		row := make([]string, len(plan.rawKeys))
+		fieldIdx := 0
+		fieldStart := 0
+		for {
+			relNext := strings.Index(line[fieldStart:], delimiter)
+			var field string
+			next := -1
+			if relNext == -1 {
+				field = line[fieldStart:]
+			} else {
+				next = fieldStart + relNext
+				field = line[fieldStart:next]
+			}
+			if fieldIdx < len(fieldSlots) {
+				if slot := fieldSlots[fieldIdx]; slot >= 0 {
+					row[slot] = field
+				}
+			}
+			fieldIdx++
+			if next == -1 {
+				break
+			}
+			fieldStart = next + len(delimiter)
 		}
 
-		// Create a map for the current entry
-		currentEntry := make(map[string]string)
-		for i, key := range header {
-			currentEntry[key] = fields[i]
+		if fieldIdx != len(header) {
+			continue // Skip rows that don't match the header length
 		}
-
-		entries = append(entries, currentEntry)
+		entries = append(entries, row)
 	}
 
 	return entries
 }
 
-// parseSacctMgrRunawayJobsOutput parses the sacctmgr runaway jobs format into a slice of maps
-func parseSacctMgrRunawayJobsOutput(output string) (entries []map[string]string) {
+// parseSacctMgrRunawayJobsOutput parses the sacctmgr runaway jobs format into
+// rows aligned to plan.rawKeys.
+func parseSacctMgrRunawayJobsOutput(output string, plan *parsePlan) (entries [][]string) {
 	if os.Getenv("STUI_TESTING") != "" {
 		logger.Debugf("STUI_TESTING env var set, using hardcoded runaway jobs data...")
 		rawOut, _ := os.ReadFile("./internal/model/testdata/runaway_jobs.txt")
 		output = string(rawOut)
 	}
 
-	lines := strings.Split(output, "\n")
-	headers := []string{}
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
+	var headers []string
+	var fieldSlots []int
+	for lineStart := 0; lineStart < len(output); {
+		lineEnd := strings.IndexByte(output[lineStart:], '\n')
+		if lineEnd == -1 {
+			lineEnd = len(output)
+		} else {
+			lineEnd += lineStart
+		}
+		line := strings.TrimSpace(output[lineStart:lineEnd])
+		lineStart = lineEnd + 1
+
 		// Ignore the note starting line and all empty lines
 		if strings.HasPrefix(line, "NOTE:") || line == "" {
 			continue
@@ -192,6 +267,13 @@ func parseSacctMgrRunawayJobsOutput(output string) (entries []map[string]string)
 		// If headers length is zero, we haven't set it yet, so let's do so now
 		if len(headers) == 0 {
 			headers = strings.Split(line, "|")
+			fieldSlots = make([]int, len(headers))
+			for i, key := range headers {
+				fieldSlots[i] = -1
+				if slot, ok := plan.keyIndexes[key]; ok {
+					fieldSlots[i] = slot
+				}
+			}
 			continue // Don't process further on this particular run, no data to add
 		}
 
@@ -200,19 +282,35 @@ func parseSacctMgrRunawayJobsOutput(output string) (entries []map[string]string)
 			break
 		}
 
-		// Split the line into fields
-		fields := strings.Split(line, "|")
-		if len(fields) != len(headers) {
-			continue // Skip rows that don't match the header length, if we get some random garbage
+		row := make([]string, len(plan.rawKeys))
+		fieldIdx := 0
+		fieldStart := 0
+		for {
+			relNext := strings.IndexByte(line[fieldStart:], '|')
+			var field string
+			next := -1
+			if relNext == -1 {
+				field = line[fieldStart:]
+			} else {
+				next = fieldStart + relNext
+				field = line[fieldStart:next]
+			}
+			if fieldIdx < len(fieldSlots) {
+				if slot := fieldSlots[fieldIdx]; slot >= 0 {
+					row[slot] = field
+				}
+			}
+			fieldIdx++
+			if next == -1 {
+				break
+			}
+			fieldStart = next + 1
 		}
 
-		// Create a map for the current entry
-		currentEntry := make(map[string]string)
-		for i, key := range headers {
-			currentEntry[key] = fields[i]
+		if fieldIdx != len(headers) {
+			continue // Skip rows that don't match the header length
 		}
-
-		entries = append(entries, currentEntry)
+		entries = append(entries, row)
 	}
 	return entries
 }

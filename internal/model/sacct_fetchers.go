@@ -50,79 +50,12 @@ func getSacctDataSinceWithTimeout(since time.Duration, columns *[]config.ColumnC
 	return parseSacctOutputToTableData(out, columns, computeColumnWidths)
 }
 func parseSacctOutputToTableData(output string, columns *[]config.ColumnConfig, computeColumnWidths bool) (*TableData, error) {
-	rawRows := parseSacctOutput(output, SACCT_DELIMITER)
+	plan := newParsePlan(columns)
+	rawRows := parseSacctOutput(output, SACCT_DELIMITER, plan)
 	if len(rawRows) == 0 {
 		return EmptyTableDataWithColumns(columns), nil
 	}
-
-	var rows [][]CellValue
-	for _, rawRow := range rawRows {
-		row := make([]CellValue, len(*columns))
-		for j := range *columns {
-			// Access elements by index so we modify the original
-			col := &(*columns)[j]
-
-			// Handle computed columns (ratios)
-			if col.ComputedColumn && col.ComputationType == "ratio" {
-				// RawName is normalized to use // separator for compatibility with GetColumnFields
-				components := strings.Split(col.RawName, "//")
-				if len(components) != 2 {
-					// Invalid format, treat as string
-					row[j] = NewStringValue("ERROR: Invalid ratio format")
-					continue
-				}
-
-				// Get field types for both components
-				numeratorField := strings.TrimSpace(components[0])
-				denominatorField := strings.TrimSpace(components[1])
-
-				numeratorType := GetFieldType(numeratorField)
-				denominatorType := GetFieldType(denominatorField)
-
-				// Parse raw values as typed
-				numeratorRaw := safeGetFromMap(rawRow, numeratorField)
-				denominatorRaw := safeGetFromMap(rawRow, denominatorField)
-
-				numeratorVal := parseTypedValue(numeratorRaw, numeratorType)
-				denominatorVal := parseTypedValue(denominatorRaw, denominatorType)
-
-				// Create ratio value
-				row[j] = NewRatioValue(numeratorVal, denominatorVal)
-
-			} else if col.DividedByColumn {
-				// Non-computed divided columns (just display side-by-side)
-				components := strings.Split(col.RawName, "//")
-				var values []string
-				for _, component := range components {
-					values = append(values, safeGetFromMap(rawRow, component))
-				}
-				rawValue := strings.Join(values, " / ")
-				row[j] = parseTypedValue(rawValue, TypeString)
-
-			} else {
-				// Normal single column - use type lookup
-				rawValue := safeGetFromMap(rawRow, col.DisplayName)
-				fieldType := GetFieldType(col.DisplayName)
-				row[j] = parseTypedValue(rawValue, fieldType)
-			}
-
-			// Update column width based on display value
-			if computeColumnWidths {
-				displayLen := len(row[j].Display())
-				col.Width = min(
-					max(displayLen, col.Width),
-					config.MaximumColumnWidth,
-				)
-			}
-		}
-		rows = append(rows, row)
-	}
-
-	return &TableData{
-		Headers:             columns,
-		Rows:                rows,
-		RowsAsSingleStrings: convertRowsToRowsAsSingleStrings(rows, columns),
-	}, nil
+	return buildTableDataFromRawRows(rawRows, plan, columns, computeColumnWidths), nil
 }
 
 func GetSacctJobDetailsWithTimeout(jobID string, timeout time.Duration) (string, error) {

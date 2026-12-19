@@ -12,7 +12,7 @@ import (
 	"github.com/antvirf/stui/internal/logger"
 )
 
-func getScontrolDataWithTimeout(command string, columns *[]config.ColumnConfig, timeout time.Duration, computeColumnWidths bool, parserFunction func(string) []map[string]string) (*TableData, error) {
+func getScontrolDataWithTimeout(command string, columns *[]config.ColumnConfig, timeout time.Duration, computeColumnWidths bool, parserFunction func(string, *parsePlan) [][]string) (*TableData, error) {
 	startTime := time.Now()
 	FetchCounter.increment()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -35,77 +35,9 @@ func getScontrolDataWithTimeout(command string, columns *[]config.ColumnConfig, 
 
 	logger.Debugf("scontrol: completed in %dms: %s", execTime, fullCommand)
 
-	rawRows := parserFunction(out)
-
-	var rows [][]CellValue
-	for _, rawRow := range rawRows {
-		row := make([]CellValue, len(*columns))
-		for j := range *columns {
-			// Access elements by index so we modify the original
-			col := &(*columns)[j]
-
-			// Handle computed columns (ratios)
-			if col.ComputedColumn && col.ComputationType == "ratio" {
-				// Parse components as typed values for ratio computation
-				// RawName is normalized to use // separator for compatibility with GetColumnFields
-				components := strings.Split(col.RawName, "//")
-				if len(components) != 2 {
-					// Invalid format, treat as string
-					row[j] = NewStringValue("ERROR: Invalid ratio format")
-					continue
-				}
-
-				// Get field types for both components
-				numeratorField := strings.TrimSpace(components[0])
-				denominatorField := strings.TrimSpace(components[1])
-
-				numeratorType := GetFieldType(numeratorField)
-				denominatorType := GetFieldType(denominatorField)
-
-				// Parse raw values as typed
-				numeratorRaw := safeGetFromMap(rawRow, numeratorField)
-				denominatorRaw := safeGetFromMap(rawRow, denominatorField)
-
-				numeratorVal := parseTypedValue(numeratorRaw, numeratorType)
-				denominatorVal := parseTypedValue(denominatorRaw, denominatorType)
-
-				// Create ratio value
-				row[j] = NewRatioValue(numeratorVal, denominatorVal)
-
-			} else if col.DividedByColumn {
-				// Non-computed divided columns (just display side-by-side)
-				components := strings.Split(col.RawName, "//")
-				var values []string
-				for _, component := range components {
-					values = append(values, safeGetFromMap(rawRow, component))
-				}
-				rawValue := strings.Join(values, " / ")
-				row[j] = parseTypedValue(rawValue, TypeString)
-
-			} else {
-				// Normal single column
-				rawValue := safeGetFromMap(rawRow, col.DisplayName)
-				fieldType := GetFieldType(col.DisplayName)
-				row[j] = parseTypedValue(rawValue, fieldType)
-			}
-
-			// Update column width based on display value
-			if computeColumnWidths {
-				displayLen := len(row[j].Display())
-				col.Width = min(
-					max(displayLen, col.Width),
-					config.MaximumColumnWidth,
-				)
-			}
-		}
-		rows = append(rows, row)
-	}
-
-	return &TableData{
-		Headers:             columns,
-		Rows:                rows,
-		RowsAsSingleStrings: convertRowsToRowsAsSingleStrings(rows, columns),
-	}, nil
+	plan := newParsePlan(columns)
+	rawRows := parserFunction(out, plan)
+	return buildTableDataFromRawRows(rawRows, plan, columns, computeColumnWidths), nil
 }
 
 func GetNodeDetailsWithTimeout(nodeName string, timeout time.Duration) (string, error) {

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/antvirf/stui/internal/config"
@@ -15,43 +14,9 @@ import (
 // column-building logic from getScontrolDataWithTimeout so that model-level
 // benchmarks can work offline using testdata files.
 func buildTableDataFromScontrolOutput(output string, columns *[]config.ColumnConfig) *TableData {
-	rawRows := parseScontrolOutput(output)
-	rows := make([][]CellValue, 0, len(rawRows))
-	for _, rawRow := range rawRows {
-		row := make([]CellValue, len(*columns))
-		for j := range *columns {
-			col := &(*columns)[j]
-			switch {
-			case col.ComputedColumn && col.ComputationType == "ratio":
-				components := strings.Split(col.RawName, "//")
-				if len(components) == 2 {
-					num := strings.TrimSpace(components[0])
-					den := strings.TrimSpace(components[1])
-					row[j] = NewRatioValue(
-						parseTypedValue(safeGetFromMap(rawRow, num), GetFieldType(num)),
-						parseTypedValue(safeGetFromMap(rawRow, den), GetFieldType(den)),
-					)
-				} else {
-					row[j] = NewStringValue("ERROR")
-				}
-			case col.DividedByColumn:
-				parts := strings.Split(col.RawName, "//")
-				vals := make([]string, len(parts))
-				for i, p := range parts {
-					vals[i] = safeGetFromMap(rawRow, p)
-				}
-				row[j] = parseTypedValue(strings.Join(vals, " / "), TypeString)
-			default:
-				row[j] = parseTypedValue(safeGetFromMap(rawRow, col.DisplayName), GetFieldType(col.DisplayName))
-			}
-		}
-		rows = append(rows, row)
-	}
-	return &TableData{
-		Headers:             columns,
-		Rows:                rows,
-		RowsAsSingleStrings: convertRowsToRowsAsSingleStrings(rows, nil),
-	}
+	plan := newParsePlan(columns)
+	rawRows := parseScontrolOutput(output, plan)
+	return buildTableDataFromRawRows(rawRows, plan, columns, false)
 }
 
 // BenchmarkParseScontrolOutput_Nodes measures parsing the full 8 888-node nodes.txt.
@@ -61,9 +26,10 @@ func BenchmarkParseScontrolOutput_Nodes(b *testing.B) {
 		b.Fatalf("read nodes.txt: %v", err)
 	}
 	data := string(raw)
+	plan := newParsePlan(config.NodeViewColumns)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = parseScontrolOutput(data)
+		_ = parseScontrolOutput(data, plan)
 	}
 }
 
@@ -74,9 +40,10 @@ func BenchmarkParseScontrolOutput_Jobs(b *testing.B) {
 		b.Fatalf("read jobs.txt: %v", err)
 	}
 	data := string(raw)
+	plan := newParsePlan(config.JobViewColumns)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = parseScontrolOutput(data)
+		_ = parseScontrolOutput(data, plan)
 	}
 }
 
