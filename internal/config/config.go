@@ -34,17 +34,22 @@ var (
 	rawNodeViewColumns  string = "CPULoad%%CPUAlloc,CPUAlloc%%CPUTot,AllocMem%%RealMemory,CfgTRES++,ActiveFeatures++,Gres++,Reason"
 	rawJobViewColumns   string = "UserId,JobName++,Comment,RunTime,NodeList,QOS,NumCPUs,Mem"
 	rawSacctViewColumns string = "QOS,Account,User,JobName++,NodeList,ReqCPUS%%AllocCPUS,ReqMem,Elapsed,ExitCode,ReqTRES,AllocTRES++,Comment++,SubmitLine++"
+	rawAssocViewColumns string = "ID,Account,UserName,Partition,Priority,Shares,Usage,GrpJobs,GrpTRES,DefAssoc,ParentAccount,Comment"
+	rawQosViewColumns   string = "QOS,ID,Priority,PreemptMode,UsageRaw,GrpJobs,GrpJobsAccrue,GrpSubmitJobs,GrpWall,GrpTRES,AccountLimits,UserLimits"
 	startPane           int    = 1
 
 	NodeViewColumns  *[]ColumnConfig
 	JobViewColumns   *[]ColumnConfig
 	SacctViewColumns *[]ColumnConfig
+	AssocViewColumns *[]ColumnConfig
+	QosViewColumns   *[]ColumnConfig
 
 	// Derived config options
 	SacctEnabled bool = false
 
 	// Internal configs
 	SacctMgrCurrentEntity          string = "Account" // Default starting point
+	AssocLimitsCurrentEntity       string = "Associations"
 	NodeStateCurrentChoice         string = ALL_CATEGORIES_OPTION
 	JobStateCurrentChoice          string = ALL_CATEGORIES_OPTION
 	NodeViewColumnsPartitionIndex  int
@@ -73,6 +78,7 @@ const (
 3        Switch to Jobs accounting view (sacct)
 4        Switch to Accounting Manager view (sacctmgr)
 5        Switch to Scheduler view (sdiag)
+6        Switch to Assoc limits view (scontrol show assoc_mgr)
 k/j      Move selection up/down in table view
 h/l      Scroll left/right in table view
 Arrows   Scroll up/down/left/right in table view
@@ -102,11 +108,18 @@ Ctrl+E   Open 'scontrol requeue' prompt for selected jobs, or current row if no 
 
 ADDITIONAL SHORTCUTS IN ACCOUNTING MANAGER VIEW (SACCTMGR)
 e        Focus on Entity type selector, 'esc' to close
+
+ADDITIONAL SHORTCUTS IN ASSOC LIMITS VIEW (SCONTROL SHOW ASSOC_MGR)
+e        Focus on Entity type selector, 'esc' to close
+Enter    Show structured details and term explanations for the selected record
 `
 
 	// Below columns list fetched from Slurm 24.11.3, and are the defaults output by `scontrol` with `--details`
 	ALL_OTHER_JOB_COLUMNS  = "JobName,UserId,GroupId,MCS_label,Priority,Nice,Account,QOS,WCKey,Reason,Dependency,Requeue,Restarts,BatchFlag,Reboot,ExitCode,DerivedExitCode,RunTime,TimeLimit,TimeMin,SubmitTime,EligibleTime,AccrueTime,StartTime,EndTime,Deadline,SuspendTime,SecsPreSuspend,LastSchedEval,Scheduler,AllocNode:Sid,ReqNodeList,ExcNodeList,NodeList,NumNodes,NumCPUs,NumTasks,CPUs/Task,ReqB:S:C:T,ReqTRES,AllocTRES,Socks/Node,NtasksPerN:B:S:C,CoreSpec,MinCPUsNode,MinMemoryNode,MinTmpDiskNode,Features,DelayBoot,OverSubscribe,Contiguous,Licenses,Network,Command,WorkDir,StdErr,StdIn,StdOut,TresPerTask"
 	ALL_OTHER_NODE_COLUMNS = "CoresPerSocket,CPUAlloc,CPUEfctv,CPUTot,CPULoad,AvailableFeatures,ActiveFeatures,Gres,GresDrain,NodeAddr,NodeHostName,Port,RealMemory,AllocMem,FreeMem,Sockets,Boards,ThreadsPerCore,TmpDisk,Weight,Owner,MCS_label,BootTime,SlurmdStartTime,LastBusyTime,ResumeAfterTime,CfgTRES,AllocTRES,CurrentWatts,AveWatts"
+
+	ALL_OTHER_ASSOC_COLUMNS = "ClusterName,ID,Account,UserName,Partition,Priority,SharesRaw,SharesNorm,SharesLevel,SharesFactor,UsageRaw,UsageNorm,UsageEfctv,ParentAccount,Lineage,DefAssoc,GrpJobs,GrpJobsAccrue,GrpSubmitJobs,GrpWall,GrpTRES,GrpTRESMins,GrpTRESRunMins,MaxJobs,MaxJobsAccrue,MaxSubmitJobs,MaxWallPJ,MaxTRESPJ,MaxTRESPN,MaxTRESMinsPJ,MinPrioThresh,Comment"
+	ALL_OTHER_QOS_COLUMNS   = "QOS,ID,Priority,PreemptMode,UsageRaw,GrpJobs,GrpJobsAccrue,GrpSubmitJobs,GrpWall,GrpTRES,GrpTRESMins,GrpTRESRunMins,MaxWallPJ,MaxTRESPJ,MaxTRESPN,MaxTRESMinsPJ,MinPrioThresh,MinTRESPJ,AccountLimits,UserLimits"
 
 	// Full list can be exported with from `sacct --helpformat | tr -s ' \n' ','`
 	// The column below is a subset that excludes the fields that are always shown.
@@ -128,11 +141,12 @@ e        Focus on Entity type selector, 'esc' to close
 	DEFAULT_STATE_LOCATION   = "" // ~/.cache/stui/ is a good value
 
 	// Page names
-	NODES_PAGE    = "nodes"
-	JOBS_PAGE     = "jobs"
-	SACCTMGR_PAGE = "sacctmgr"
-	SACCT_PAGE    = "sacct"
-	SDIAG_PAGE    = "sdiag"
+	NODES_PAGE        = "nodes"
+	JOBS_PAGE         = "jobs"
+	SACCTMGR_PAGE     = "sacctmgr"
+	SACCT_PAGE        = "sacct"
+	SDIAG_PAGE        = "sdiag"
+	ASSOC_LIMITS_PAGE = "assoclimits"
 )
 
 func Configure() {
@@ -144,18 +158,20 @@ func Configure() {
 	flag.StringVar(&rawNodeViewColumns, "node-columns-config", rawNodeViewColumns, "comma-separated list of scontrol fields to show in node view, use '//' to combine columns, '%%' for ratio/percentage columns, or '++' to extend columns to full width. 'NodeName', 'Partition' and 'State' are always shown.")
 	flag.StringVar(&rawJobViewColumns, "job-columns-config", rawJobViewColumns, "comma-separated list of scontrol fields to show in job view, use '//' to combine columns, '%%' for ratio/percentage columns, or '++' to extend columns to full width. 'JobId', 'Partitions' and 'JobState' are always shown.")
 	flag.StringVar(&rawSacctViewColumns, "sacct-columns-config", rawSacctViewColumns, "comma-separated list of sacct fields to show in job view, use '//' to combine columns, '%%' for ratio/percentage columns, or '++' to extend columns to full width. 'JobIDRaw', 'Partitions' and 'State' are always shown.")
+	flag.StringVar(&rawAssocViewColumns, "assoc-columns-config", rawAssocViewColumns, "comma-separated list of scontrol show assoc_mgr association fields to show in the Assoc limits view. Compact virtual fields 'Shares' and 'Usage' are available; use individual fields like SharesRaw,SharesNorm,UsageRaw,... to explode the view, or '++' to extend a column to full width.")
+	flag.StringVar(&rawQosViewColumns, "qos-columns-config", rawQosViewColumns, "comma-separated list of scontrol show assoc_mgr QOS fields to show in the Assoc limits view. Compact virtual fields 'AccountLimits' and 'UserLimits' are available; use individual fields or '++' to extend a column to full width.")
 	flag.StringVar(&PartitionFilter, "partition", PartitionFilter, "limit views to specific partition only, leave empty to show all partitions")
 	flag.StringVar(&ConfigDirPaths, "config-dirs", ConfigDirPaths, "comma-separated list of paths to directories with stui config files")
 	flag.StringVar(&StateDirPath, "state-dir", StateDirPath, "path to a directory where stui state will be stored. If left blank, no state is stored. Recommended value is '~/.cache/stui'")
 	flag.BoolVar(&CopyFirstColumnOnly, "copy-first-column-only", CopyFirstColumnOnly, "if true, only copy the first column of the table to clipboard when copying")
-	flag.BoolVar(&ShowAllColumns, "show-all-columns", ShowAllColumns, "if set, shows all columns for Nodes, Jobs and Accounting view Jobs, overriding other specific config")
+	flag.BoolVar(&ShowAllColumns, "show-all-columns", ShowAllColumns, "if set, shows all columns for Nodes, Jobs, Accounting view Jobs and Assoc limits views, overriding other specific config")
 	flag.IntVar(&LogLevel, "log-level", LogLevel, "log level, 0=none, 1=error, 2=info, 3=debug")
 	flag.StringVar(&CopiedLinesSeparator, "copied-lines-separator", CopiedLinesSeparator, "string to use when separating copied lines in clipboard")
 	flag.DurationVar(&LoadSacctDataFrom, CONFIG_OPTION_NAME_LOAD_SACCT_DATA_FROM, LoadSacctDataFrom, "load sacct data starting from this long ago, specify as a duration, e.g. '1h', '2h'. This can be very slow on busy clusters, so use with caution. Set to 0 to not load any data from sacct.")
 	flag.BoolVar(&MouseDisabled, "disable-mouse", MouseDisabled, "disable mouse input")
 	flag.BoolVar(&DisableSearchHighlight, "disable-search-highlight", DisableSearchHighlight, "disable highlighting of regex search matches")
 	flag.BoolVar(&Quickstart, "quickstart", Quickstart, "only load data for starting pane. Use 'start-pane' to change which pane is loaded at start time.")
-	flag.IntVar(&startPane, "start-pane", startPane, "what pane to show on startup (1=nodes, 2=job queue, 3=job accounting, 4=sacctmgr, 5=sdiag). Can also be provided as the only positional argument.")
+	flag.IntVar(&startPane, "start-pane", startPane, "what pane to show on startup (1=nodes, 2=job queue, 3=job accounting, 4=sacctmgr, 5=sdiag, 6=assoc limits). Can also be provided as the only positional argument.")
 
 	// Config flags that have been deprecated from user config
 	// flag.DurationVar(&SearchDebounceInterval, "search-debounce-interval", SearchDebounceInterval, "interval to wait before searching, specify as a duration e.g. '300ms', '1s', '2m'")
@@ -241,8 +257,8 @@ func Configure() {
 		startPane = parsedStartPane
 	}
 
-	if !slices.Contains([]int{1, 2, 3, 4, 5}, startPane) {
-		log.Fatalf("Invalid arguments: start-pane must be one of 1, 2, 3, 4, 5")
+	if !slices.Contains([]int{1, 2, 3, 4, 5, 6}, startPane) {
+		log.Fatalf("Invalid arguments: start-pane must be one of 1, 2, 3, 4, 5, 6")
 	}
 	StartPane = map[int]string{
 		1: NODES_PAGE,
@@ -250,6 +266,7 @@ func Configure() {
 		3: SACCT_PAGE,
 		4: SACCTMGR_PAGE,
 		5: SDIAG_PAGE,
+		6: ASSOC_LIMITS_PAGE,
 	}[startPane]
 
 	ComputeConfigurations()
@@ -323,6 +340,20 @@ func ComputeConfigurations() {
 	}
 	SacctViewColumnsPartitionIndex = GetColumnIndexFromColumnConfig(SacctViewColumns, "Partition")
 	SacctViewColumnsStateIndex = GetColumnIndexFromColumnConfig(SacctViewColumns, "State")
+
+	// Assoc limits view: associations and QOS entities.
+	if ShowAllColumns {
+		rawAssocViewColumns = ALL_OTHER_ASSOC_COLUMNS
+		rawQosViewColumns = ALL_OTHER_QOS_COLUMNS
+	}
+	AssocViewColumns, err = parseColumnConfigLine(rawAssocViewColumns)
+	if err != nil {
+		log.Fatalf("Failed to parse association column config: %v", err)
+	}
+	QosViewColumns, err = parseColumnConfigLine(rawQosViewColumns)
+	if err != nil {
+		log.Fatalf("Failed to parse QOS column config: %v", err)
+	}
 
 	// It is easier for us to manage rendering and coloring if `State` is always in the same place.
 	// These values are effectively hardcoded, so checking this condition here is safe.

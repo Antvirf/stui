@@ -71,6 +71,9 @@ func (a *App) ShowSearchBox(grid *tview.Grid) {
 	case config.SACCT_PAGE:
 		a.SacctView.SetSearchEnabled(true)
 		table = a.SacctView.Table
+	case config.ASSOC_LIMITS_PAGE:
+		a.AssocLimitsView.SetSearchEnabled(true)
+		table = a.AssocLimitsView.Table
 	}
 
 	// Clear and rebuild the grid with search box
@@ -105,6 +108,10 @@ func (a *App) HideSearchBox() {
 		a.SacctView.SetSearchEnabled(false)
 		grid = a.SacctView.Grid
 		table = a.SacctView.Table
+	case config.ASSOC_LIMITS_PAGE:
+		a.AssocLimitsView.SetSearchEnabled(false)
+		grid = a.AssocLimitsView.Grid
+		table = a.AssocLimitsView.Table
 	}
 
 	// Stop any pending search updates

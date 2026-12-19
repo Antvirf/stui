@@ -6,6 +6,7 @@ func (a *App) SaveState() {
 	_, a.StateStore.State.NodesPane.StateFilter = a.NodeStateSelector.GetCurrentOption()
 	_, a.StateStore.State.JobsPane.StateFilter = a.JobStateSelector.GetCurrentOption()
 	_, a.StateStore.State.SacctmgrPane.EntityFilter = a.SacctMgrEntitySelector.GetCurrentOption()
+	_, a.StateStore.State.AssocLimitsPane.EntityFilter = a.AssocLimitsEntitySelector.GetCurrentOption()
 
 	// TODO: Store state of sort columns and directions
 	//a.StateStore.State.NodesPane.SortByColumn = a.NodesView.sortColumn

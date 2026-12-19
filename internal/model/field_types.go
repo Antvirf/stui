@@ -54,6 +54,27 @@ var FieldTypeMap = map[string]CellType{
 	"UsageFactor": TypeInteger,
 	"ID":          TypeInteger,
 
+	// Assoc limits / QOS fields
+	"SharesRaw":       TypeInteger,
+	"SharesNorm":      TypeFloat,
+	"SharesLevel":     TypeInteger,
+	"SharesFactor":    TypeFloat,
+	"UsageRaw":        TypeFloat,
+	"UsageNorm":       TypeFloat,
+	"UsageEfctv":      TypeFloat,
+	"GrpJobsAccrue":   TypeInteger,
+	"GrpSubmitJobs":   TypeInteger,
+	"GrpWall":         TypeFloat,
+	"MaxJobsAccrue":   TypeInteger,
+	"MaxSubmitJobs":   TypeInteger,
+	"MinPrioThresh":   TypeFloat,
+	"MaxJobsPA":       TypeInteger,
+	"MaxJobsAccruePA": TypeInteger,
+	"MaxSubmitJobsPA": TypeInteger,
+	"MaxJobsPU":       TypeInteger,
+	"MaxJobsAccruePU": TypeInteger,
+	"MaxSubmitJobsPU": TypeInteger,
+
 	// Float fields
 	"CPULoad": TypeFloat,
 

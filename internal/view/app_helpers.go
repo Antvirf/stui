@@ -29,6 +29,8 @@ func (a *App) GetCurrentStuiView() *StuiView {
 		return a.SacctView
 	case a.SacctMgrView.Table:
 		return a.SacctMgrView
+	case a.AssocLimitsView.Table:
+		return a.AssocLimitsView
 	default:
 		return nil
 	}
@@ -51,6 +53,8 @@ func (a *App) GetProviderForPage(page string) model.DataProvider[*model.TableDat
 		return a.SacctProvider
 	case config.SACCTMGR_PAGE:
 		return a.SacctMgrProvider
+	case config.ASSOC_LIMITS_PAGE:
+		return a.AssocLimitsProvider
 	case config.SDIAG_PAGE:
 		// Force a segfault here, this function can't respond for SDIAG requests. Big brain coding.
 		var p *string
@@ -124,6 +128,11 @@ func (a *App) optionalRefreshAndRenderPage(pageName string, refresh bool) {
 		}
 		a.SacctView.SetFilter(config.PartitionFilter)
 		a.SacctView.Render()
+	case config.ASSOC_LIMITS_PAGE:
+		if refresh {
+			a.AssocLimitsProvider.Fetch()
+		}
+		a.AssocLimitsView.Render()
 	case config.SDIAG_PAGE:
 		if refresh {
 			d := a.SdiagProvider.Data()
@@ -268,6 +277,7 @@ func (a *App) setActiveTab(active string) {
 	a.TabSchedulerBox.SetBackgroundColor(generalBackgroundColor)
 	a.TabAccountingMgrBox.SetBackgroundColor(generalBackgroundColor)
 	a.TabAccountingBox.SetBackgroundColor(generalBackgroundColor)
+	a.TabAssocLimitsBox.SetBackgroundColor(generalBackgroundColor)
 
 	// Set active color
 	switch active {
@@ -281,6 +291,8 @@ func (a *App) setActiveTab(active string) {
 		a.TabAccountingMgrBox.SetBackgroundColor(paneSelectorHighlightColor)
 	case config.SACCT_PAGE:
 		a.TabAccountingBox.SetBackgroundColor(paneSelectorHighlightColor)
+	case config.ASSOC_LIMITS_PAGE:
+		a.TabAssocLimitsBox.SetBackgroundColor(paneSelectorHighlightColor)
 	}
 }
 

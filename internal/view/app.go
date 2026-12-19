@@ -43,13 +43,15 @@ type App struct {
 	TabSchedulerBox     *tview.TextView
 	TabAccountingMgrBox *tview.TextView
 	TabAccountingBox    *tview.TextView
+	TabAssocLimitsBox   *tview.TextView
 
 	// Dropdown selectors
-	PartitionSelector      *tview.DropDown
-	SacctMgrEntitySelector *tview.DropDown
-	NodeStateSelector      *tview.DropDown
-	JobStateSelector       *tview.DropDown
-	SortSelector           *tview.DropDown
+	PartitionSelector         *tview.DropDown
+	SacctMgrEntitySelector    *tview.DropDown
+	AssocLimitsEntitySelector *tview.DropDown
+	NodeStateSelector         *tview.DropDown
+	JobStateSelector          *tview.DropDown
+	SortSelector              *tview.DropDown
 
 	// Search state
 	SearchBox     *tview.InputField
@@ -66,20 +68,22 @@ type App struct {
 	settingUpSortOptions bool
 
 	// Data  and providers
-	PartitionsData     *model.TableData
-	PartitionsProvider model.DataProvider[*model.TableData]
-	NodesProvider      model.DataProvider[*model.TableData]
-	JobsProvider       model.DataProvider[*model.TableData]
-	SacctMgrProvider   model.DataProvider[*model.TableData]
-	SacctProvider      model.DataProvider[*model.TableData]
-	SdiagProvider      model.DataProvider[*model.TextData]
+	PartitionsData      *model.TableData
+	PartitionsProvider  model.DataProvider[*model.TableData]
+	NodesProvider       model.DataProvider[*model.TableData]
+	JobsProvider        model.DataProvider[*model.TableData]
+	SacctMgrProvider    model.DataProvider[*model.TableData]
+	SacctProvider       model.DataProvider[*model.TableData]
+	AssocLimitsProvider *model.AssocLimitsProvider
+	SdiagProvider       model.DataProvider[*model.TextData]
 
 	// New style views
-	NodesView    *StuiView
-	JobsView     *StuiView
-	SacctMgrView *StuiView
-	SacctView    *StuiView
-	SchedView    *tview.TextView // Special case, text only
+	NodesView       *StuiView
+	JobsView        *StuiView
+	SacctMgrView    *StuiView
+	SacctView       *StuiView
+	AssocLimitsView *StuiView
+	SchedView       *tview.TextView // Special case, text only
 }
 
 // Initializes a `stui` instance tview Application using the config module
@@ -102,7 +106,7 @@ func InitializeApplication(stateStore *state.StuiState) *App {
 
 	start := time.Now()
 	var wg sync.WaitGroup
-	wg.Add(6)
+	wg.Add(7)
 	go func() {
 		defer wg.Done()
 		application.PartitionsProvider = model.NewPartitionsProvider()
@@ -125,6 +129,10 @@ func InitializeApplication(stateStore *state.StuiState) *App {
 	}()
 	go func() {
 		defer wg.Done()
+		application.AssocLimitsProvider = model.NewAssocLimitsProvider(!config.Quickstart || config.StartPane == config.ASSOC_LIMITS_PAGE)
+	}()
+	go func() {
+		defer wg.Done()
 		application.SdiagProvider = model.NewSdiagProvider(!config.Quickstart || config.StartPane == config.SDIAG_PAGE)
 	}()
 	wg.Wait()
@@ -139,6 +147,7 @@ func (a *App) SetupViews() {
 	a.SetupNodeStateSelector(a.StateStore.State.NodesPane.StateFilter)
 	a.SetupJobStateSelector(a.StateStore.State.JobsPane.StateFilter)
 	a.SetupSacctMgrEntitySelector(a.StateStore.State.SacctmgrPane.EntityFilter)
+	a.SetupAssocLimitsEntitySelector(a.StateStore.State.AssocLimitsPane.EntityFilter)
 
 	{ // Header lines
 		a.HeaderLineOne = tview.NewTextView().
@@ -168,6 +177,8 @@ func (a *App) SetupViews() {
 			SetText("(4) Accounting manager [sacctmgr]")
 		a.TabSchedulerBox = tview.NewTextView().
 			SetText("(5) Scheduler          [sdiag]")
+		a.TabAssocLimitsBox = tview.NewTextView().
+			SetText("(6) Assoc limits       [scontrol]")
 
 		// If sacct disabled, blank out those rows
 		if !config.SacctEnabled {
@@ -182,7 +193,8 @@ func (a *App) SetupViews() {
 		AddItem(a.TabJobsBox, SCND_ROW, FRST_COL, 1, 1, 1, 0, false).
 		AddItem(a.TabAccountingBox, THRD_ROW, FRST_COL, 1, 1, 1, 0, false).
 		AddItem(a.TabAccountingMgrBox, FRTH_ROW, FRST_COL, 1, 1, 1, 0, false).
-		AddItem(a.TabSchedulerBox, FFTH_ROW, FRST_COL, 1, 1, 1, 0, false)
+		AddItem(a.TabSchedulerBox, FFTH_ROW, FRST_COL, 1, 1, 1, 0, false).
+		AddItem(a.TabAssocLimitsBox, SXTH_ROW, FRST_COL, 1, 1, 1, 0, false)
 
 	a.HeaderGrid = tview.NewGrid().
 		SetColumns(-1, -2, -1).
@@ -209,7 +221,7 @@ func (a *App) SetupViews() {
 
 	// Main grid layout, implemented with Flex
 	a.MainFlex = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(a.HeaderGrid, 7, 0, false).
+		AddItem(a.HeaderGrid, 8, 0, false).
 		AddItem(a.PagesContainer, 0, 1, true)
 
 	a.MainFlex.SetBorder(true).
@@ -295,6 +307,25 @@ func (a *App) SetupViews() {
 		a.SacctView.stateChoiceFunc = func() string { return config.JobStateCurrentChoice }
 	}
 
+	{ // Assoc limits view (scontrol show assoc_mgr)
+		a.AssocLimitsView = NewStuiView(
+			config.AssocLimitsCurrentEntity,
+			a.AssocLimitsProvider,
+			a.PagesContainer.SetTitle,
+			a.UpdateHeaderLineTwo,
+			a.UpdateHeaderLineOne,
+			a.copyCellToClipBoard,
+			a.SortSelector.SetCurrentOption,
+			&a.SearchPattern,
+		)
+		a.AssocLimitsView.SetFilter(config.AssocLimitsCurrentEntity)
+		a.Pages.AddPage(config.ASSOC_LIMITS_PAGE, a.AssocLimitsView.Grid, true, false)
+		a.AssocLimitsView.checkVisible = func() bool {
+			name, _ := a.Pages.GetFrontPage()
+			return name == config.ASSOC_LIMITS_PAGE
+		}
+	}
+
 	{ // Scheduler View
 		a.SchedView = tview.NewTextView()
 		a.SchedView.
@@ -341,6 +372,7 @@ func (a *App) StartRefresh() {
 	a.JobsView.Render()
 	a.SacctView.Render()
 	a.SacctMgrView.Render()
+	a.AssocLimitsView.Render()
 	{ // Render sdiag
 		d := a.SdiagProvider.Data()
 		a.SchedView.SetText(d.Data)
@@ -379,6 +411,8 @@ func (a *App) StartRefresh() {
 						a.SacctMgrView.FetchAndRender()
 					case config.SACCT_PAGE:
 						a.SacctView.FetchAndRender()
+					case config.ASSOC_LIMITS_PAGE:
+						a.AssocLimitsView.FetchAndRender()
 					case config.SDIAG_PAGE:
 						a.SdiagProvider.Fetch()
 						a.SchedView.SetText(a.SdiagProvider.Data().Data)
@@ -478,6 +512,26 @@ func (a *App) ActivatePage(page string) {
 					a.SacctMgrView.FetchIfStaleAndRender(config.RefreshInterval)
 				})
 			}
+		}
+	case config.ASSOC_LIMITS_PAGE:
+		{
+			a.SwitchToPage(config.ASSOC_LIMITS_PAGE)
+			a.CurrentTableView = a.AssocLimitsView.Table
+			a.SetHeaderGridInnerContents(
+				a.AssocLimitsEntitySelector,
+				a.SortSelector,
+			)
+			if a.SearchPattern != "" {
+				a.ShowSearchBox(a.AssocLimitsView.Grid)
+			} else {
+				a.HideSearchBox()
+			}
+			a.App.SetFocus(a.AssocLimitsView.Table)
+			a.setupSortSelectorOptions(a.AssocLimitsProvider, a.AssocLimitsView.sortColumn)
+			a.PagesContainer.SetTitle(a.AssocLimitsView.completeTitle)
+			go a.App.QueueUpdateDraw(func() {
+				a.AssocLimitsView.FetchIfStaleAndRender(config.RefreshInterval)
+			})
 		}
 	case config.SDIAG_PAGE:
 		{

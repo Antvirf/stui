@@ -59,6 +59,14 @@ var (
 
 	SACCT_RUNAWAYJOBS_ENTITY = "RunAwayJobs" // Standardise across codebase to avoid typos
 
+	ASSOC_LIMITS_ASSOCIATIONS_ENTITY = "Associations"
+	ASSOC_LIMITS_QOS_ENTITY          = "QOS"
+
+	ASSOC_LIMITS_ENTITIES = []string{
+		ASSOC_LIMITS_ASSOCIATIONS_ENTITY,
+		ASSOC_LIMITS_QOS_ENTITY,
+	}
+
 	SACCT_DELIMITER    = "|||"
 	SACCTMGR_DELIMITER = "|" // sacctmgr does not support custom delimiters, uses single pipe
 

@@ -1,8 +1,8 @@
 # `stui` - Slurm Terminal User Interface for managing clusters
 
 ![go report](https://goreportcard.com/badge/github.com/antvirf/stui)
-![loc](https://img.shields.io/badge/lines%20of%20code-8880-blue)
-![size](https://img.shields.io/badge/binary%20size-5%2E8M-blue)
+![loc](https://img.shields.io/badge/lines%20of%20code-10053-blue)
+![size](https://img.shields.io/badge/binary%20size-5%2E9M-blue)
 
 *Like [k9s](https://k9scli.io/), but for Slurm clusters.* `stui` makes interacting with Slurm clusters intuitive and fast for everyone, without getting in the way of more experienced users.
 
@@ -12,6 +12,7 @@
 - View individual node details (`scontrol show node` equivalent)
 - View individual job details (`scontrol show job` equivalent)
 - Show `sdiag` output for scheduler diagnostics
+- View association and QOS limits from `scontrol show assoc_mgr` with compact tables and structured usage details
 - (if Slurm accounting is enabled) Explore historical job accounting from `sacct` tables, search across rows with regular expressions, filtering by partition and state. View individual job details (`sacct -j` equivalent, with all available columns)
 - (if Slurm accounting is enabled) Explore `sacctmgr` tables, search across rows with regular expressions
 - Configure table views with specific columns/content of your choice
@@ -61,6 +62,8 @@ sudo mv ~/go/bin/stui /usr/local/bin
     <!-- REPLACE_START -->
     ```txt
     Usage of ./stui:
+      -assoc-columns-config string
+          comma-separated list of scontrol show assoc_mgr association fields to show in the Assoc limits view. Compact virtual fields 'Shares' and 'Usage' are available; use individual fields like SharesRaw,SharesNorm,UsageRaw,... to explode the view, or '++' to extend a column to full width. (default "ID,Account,UserName,Partition,Priority,Shares,Usage,GrpJobs,GrpTRES,DefAssoc,ParentAccount,Comment")
       -config-dirs string
           comma-separated list of paths to directories with stui config files (default "/etc/stui.d/,/home/$USER/.config/stui.d/")
       -copied-lines-separator string
@@ -81,6 +84,8 @@ sudo mv ~/go/bin/stui /usr/local/bin
           comma-separated list of scontrol fields to show in node view, use '//' to combine columns, '%%' for ratio/percentage columns, or '++' to extend columns to full width. 'NodeName', 'Partition' and 'State' are always shown. (default "CPULoad%%CPUAlloc,CPUAlloc%%CPUTot,AllocMem%%RealMemory,CfgTRES++,ActiveFeatures++,Gres++,Reason")
       -partition string
           limit views to specific partition only, leave empty to show all partitions
+      -qos-columns-config string
+          comma-separated list of scontrol show assoc_mgr QOS fields to show in the Assoc limits view. Compact virtual fields 'AccountLimits' and 'UserLimits' are available; use individual fields or '++' to extend a column to full width. (default "QOS,ID,Priority,PreemptMode,UsageRaw,GrpJobs,GrpJobsAccrue,GrpSubmitJobs,GrpWall,GrpTRES,AccountLimits,UserLimits")
       -quickstart
           only load data for starting pane. Use 'start-pane' to change which pane is loaded at start time.
       -refresh-interval duration
@@ -90,7 +95,7 @@ sudo mv ~/go/bin/stui /usr/local/bin
       -sacct-columns-config string
           comma-separated list of sacct fields to show in job view, use '//' to combine columns, '%%' for ratio/percentage columns, or '++' to extend columns to full width. 'JobIDRaw', 'Partitions' and 'State' are always shown. (default "QOS,Account,User,JobName++,NodeList,ReqCPUS%%AllocCPUS,ReqMem,Elapsed,ExitCode,ReqTRES,AllocTRES++,Comment++,SubmitLine++")
       -show-all-columns
-          if set, shows all columns for Nodes, Jobs and Accounting view Jobs, overriding other specific config
+          if set, shows all columns for Nodes, Jobs, Accounting view Jobs and Assoc limits views, overriding other specific config
       -show-keyboard-shortcuts
           print keyboard shortcuts and exit
       -slurm-binaries-path string
@@ -98,7 +103,7 @@ sudo mv ~/go/bin/stui /usr/local/bin
       -slurm-conf-location string
           path to slurm.conf for the desired cluster, if not set, fall back to SLURM_CONF env var or configless lookup if not set
       -start-pane int
-          what pane to show on startup (1=nodes, 2=job queue, 3=job accounting, 4=sacctmgr, 5=sdiag). Can also be provided as the only positional argument. (default 1)
+          what pane to show on startup (1=nodes, 2=job queue, 3=job accounting, 4=sacctmgr, 5=sdiag, 6=assoc limits). Can also be provided as the only positional argument. (default 1)
       -state-dir string
           path to a directory where stui state will be stored. If left blank, no state is stored. Recommended value is '~/.cache/stui'
       -version
@@ -116,6 +121,7 @@ sudo mv ~/go/bin/stui /usr/local/bin
     3        Switch to Jobs accounting view (sacct)
     4        Switch to Accounting Manager view (sacctmgr)
     5        Switch to Scheduler view (sdiag)
+    6        Switch to Assoc limits view (scontrol show assoc_mgr)
     k/j      Move selection up/down in table view
     h/l      Scroll left/right in table view
     Arrows   Scroll up/down/left/right in table view
@@ -145,6 +151,10 @@ sudo mv ~/go/bin/stui /usr/local/bin
     
     ADDITIONAL SHORTCUTS IN ACCOUNTING MANAGER VIEW (SACCTMGR)
     e        Focus on Entity type selector, 'esc' to close
+    
+    ADDITIONAL SHORTCUTS IN ASSOC LIMITS VIEW (SCONTROL SHOW ASSOC_MGR)
+    e        Focus on Entity type selector, 'esc' to close
+    Enter    Show structured details and term explanations for the selected record
     ```
     <!-- REPLACE_SHORTCUTS_END -->
 
