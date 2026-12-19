@@ -31,15 +31,12 @@ func (a *App) executeCommand(output *tview.TextView, cmdText string, pageName st
 		} else {
 			output.SetText(output.GetText(true) + commandOutput)
 		}
-
-		// After a successful command...
-		// ... clear the user's selection within the current view
-		a.ClearSelectionFromCurrentView()
-
-		// ... and trigger a table view refresh in the background
-		a.RefreshAndRenderPage(pageName)
-
 	}
+
+	// Clear the user's selection within the current view, whether the command
+	// succeeded or failed, and trigger a refresh + render of the target page.
+	a.ClearSelectionFromCurrentView()
+	a.RefreshAndRenderPage(pageName)
 }
 
 func (a *App) ShowStandardCommandModal(command string, selectedMap map[string]bool, pageName string) {
@@ -149,4 +146,9 @@ func (a *App) CloseCommandModal(commandPageName string, targetPage string, previ
 	a.Pages.RemovePage(commandPageName)
 	a.Pages.SwitchToPage(targetPage)
 	a.App.SetFocus(previousFocus)
+
+	// Render the page now that it is visible again. Rendering while the command
+	// modal was open is skipped because the modal is the front page, so without
+	// this the view would stay stale until the next refresh.
+	a.optionalRefreshAndRenderPage(targetPage, false)
 }
