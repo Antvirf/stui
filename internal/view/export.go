@@ -38,7 +38,7 @@ func ExportToCSV(filepath string, headers []string, rows [][]string) error {
 // Export is only supported on table-based panes (nodes, jobs, sacct, sacctmgr).
 func (a *App) ShowExportPrompt() {
 	currentPage := a.GetCurrentPageName()
-	if !slices.Contains([]string{config.NODES_PAGE, config.JOBS_PAGE, config.SACCT_PAGE, config.SACCTMGR_PAGE}, currentPage) {
+	if !slices.Contains([]string{config.NODES_PAGE, config.JOBS_PAGE, config.SACCT_PAGE, config.SACCTMGR_PAGE, config.ASSOC_LIMITS_PAGE}, currentPage) {
 		return
 	}
 

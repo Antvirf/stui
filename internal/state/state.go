@@ -17,12 +17,13 @@ type StuiState struct {
 }
 
 type StuiStateStruct struct {
-	SearchFilter    string            `json:"searchFilter"`
-	PartitionFilter string            `json:"partitionFilter"`
-	NodesPane       NodesPaneState    `json:"nodesPane"`
-	JobsPane        JobsPaneState     `json:"jobsPane"`
-	SacctPane       SacctPaneState    `json:"sacctPane"`
-	SacctmgrPane    SacctmgrPaneState `json:"sacctmgrPane"`
+	SearchFilter    string               `json:"searchFilter"`
+	PartitionFilter string               `json:"partitionFilter"`
+	NodesPane       NodesPaneState       `json:"nodesPane"`
+	JobsPane        JobsPaneState        `json:"jobsPane"`
+	SacctPane       SacctPaneState       `json:"sacctPane"`
+	SacctmgrPane    SacctmgrPaneState    `json:"sacctmgrPane"`
+	AssocLimitsPane AssocLimitsPaneState `json:"assocLimitsPane"`
 }
 
 type NodesPaneState struct {
@@ -44,6 +45,9 @@ type SacctmgrPaneState struct {
 	//SortByColumn  int    `json:"sortByColumn"`
 	//SortDirection int    `json:"sortDirection"`
 }
+type AssocLimitsPaneState struct {
+	EntityFilter string `json:"entityFilter"`
+}
 
 // Sets up state file and parent directories if they don't yet exist.
 // Loads state from pre-existing files if available.
@@ -51,11 +55,12 @@ func InitializeStuiState(basePath string) (*StuiState, error) {
 	StateStore := &StuiState{
 		statePath: path.Join(basePath, "stui-state.json"),
 		State: StuiStateStruct{
-			SearchFilter: "",
-			NodesPane:    NodesPaneState{},
-			JobsPane:     JobsPaneState{},
-			SacctPane:    SacctPaneState{},
-			SacctmgrPane: SacctmgrPaneState{},
+			SearchFilter:    "",
+			NodesPane:       NodesPaneState{},
+			JobsPane:        JobsPaneState{},
+			SacctPane:       SacctPaneState{},
+			SacctmgrPane:    SacctmgrPaneState{},
+			AssocLimitsPane: AssocLimitsPaneState{},
 		},
 		active: basePath != "",
 	}

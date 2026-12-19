@@ -43,7 +43,8 @@ func (a *App) SetupKeybinds() {
 		if a.CommandModalOpen ||
 			a.SearchBox.HasFocus() ||
 			a.PartitionSelector.HasFocus() ||
-			a.SacctMgrEntitySelector.HasFocus() {
+			a.SacctMgrEntitySelector.HasFocus() ||
+			a.AssocLimitsEntitySelector.HasFocus() {
 			return event
 		}
 
@@ -71,6 +72,9 @@ func (a *App) SetupKeybinds() {
 			return nil
 		case '5':
 			a.ActivatePage(config.SDIAG_PAGE)
+			return nil
+		case '6':
+			a.ActivatePage(config.ASSOC_LIMITS_PAGE)
 			return nil
 		}
 		return event
@@ -116,6 +120,15 @@ func (a *App) SetupKeybinds() {
 			a.ShowJobDetails,
 		),
 	)
+	a.AssocLimitsView.Table.SetInputCapture(
+		tableViewInputCapture(
+			a,
+			a.AssocLimitsView.Table,
+			&a.AssocLimitsView.Selection,
+			"", // Used for command modal, ignored if blank
+			a.ShowAssocLimitsDetails,
+		),
+	)
 }
 
 // Handles all inputs for table views (nodes and jobs)
@@ -143,6 +156,8 @@ func tableViewInputCapture(
 				data = a.SacctMgrProvider.Data()
 			case a.SacctView.Table:
 				data = a.SacctProvider.Data()
+			case a.AssocLimitsView.Table:
+				data = a.AssocLimitsProvider.Data()
 			}
 			return data
 		}
@@ -157,6 +172,8 @@ func tableViewInputCapture(
 			grid = a.SacctMgrView.Grid
 		case a.SacctView.Table:
 			grid = a.SacctView.Grid
+		case a.AssocLimitsView.Table:
+			grid = a.AssocLimitsView.Grid
 		}
 		switch event.Rune() {
 		case 'P':
@@ -192,8 +209,11 @@ func tableViewInputCapture(
 				a.App.SetFocus(a.PartitionSelector)
 			}
 		case 'e':
-			if a.GetCurrentPageName() == config.SACCTMGR_PAGE {
+			switch a.GetCurrentPageName() {
+			case config.SACCTMGR_PAGE:
 				a.App.SetFocus(a.SacctMgrEntitySelector)
+			case config.ASSOC_LIMITS_PAGE:
+				a.App.SetFocus(a.AssocLimitsEntitySelector)
 			}
 		case 's':
 			switch a.GetCurrentPageName() {
@@ -208,7 +228,8 @@ func tableViewInputCapture(
 			if a.GetCurrentPageName() == config.NODES_PAGE ||
 				a.GetCurrentPageName() == config.JOBS_PAGE ||
 				a.GetCurrentPageName() == config.SACCT_PAGE ||
-				a.GetCurrentPageName() == config.SACCTMGR_PAGE {
+				a.GetCurrentPageName() == config.SACCTMGR_PAGE ||
+				a.GetCurrentPageName() == config.ASSOC_LIMITS_PAGE {
 				a.App.SetFocus(a.SortSelector)
 			}
 			return nil
@@ -471,7 +492,12 @@ func selectRow(a *App, view *tview.Table, rowIndex int, selection *map[string]bo
 		delete(*selection, entryName) // Clear selection
 
 		// Check whether we should give this row a special color based on its state field
-		stateText := view.GetCell(rowIndex, config.NodeViewColumnsStateIndex).Text
+		stateText := ""
+		if view.GetColumnCount() > config.NodeViewColumnsStateIndex {
+			if stateCell := view.GetCell(rowIndex, config.NodeViewColumnsStateIndex); stateCell != nil {
+				stateText = stateCell.Text
+			}
+		}
 		colorizedColor, shouldColorizeRow := GetStateColorMapping(stateText)
 
 		for col := 0; col < view.GetColumnCount(); col++ {
@@ -487,7 +513,12 @@ func selectRow(a *App, view *tview.Table, rowIndex int, selection *map[string]bo
 		(*selection)[entryName] = false // This boolean is NEVER used. Only presence in this map matters.
 
 		// Check whether we should give this row a special color based on its state field
-		stateText := view.GetCell(rowIndex, config.NodeViewColumnsStateIndex).Text
+		stateText := ""
+		if view.GetColumnCount() > config.NodeViewColumnsStateIndex {
+			if stateCell := view.GetCell(rowIndex, config.NodeViewColumnsStateIndex); stateCell != nil {
+				stateText = stateCell.Text
+			}
+		}
 		colorizedColor, shouldColorizeRow := GetStateColorMapping(stateText)
 
 		for col := 0; col < view.GetColumnCount(); col++ {
