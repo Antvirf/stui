@@ -124,6 +124,29 @@ func BenchmarkStuiViewRender_Nodes_Dirty(b *testing.B) {
 	}
 }
 
+// BenchmarkStuiViewRender_Nodes_Dirty_WithViewport measures a full Render() rebuild
+// plus materializing the cells for the visible viewport (header + 50 rows).
+func BenchmarkStuiViewRender_Nodes_Dirty_WithViewport(b *testing.B) {
+	td := buildSyntheticTableData(8888)
+	searchPattern := ""
+	sv := newBenchStuiView(td, &searchPattern)
+	nCols := len(*config.NodeViewColumns)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if i%2 == 0 {
+			sv.sortDirection = SORT_ASC
+		} else {
+			sv.sortDirection = SORT_DESC
+		}
+		sv.Render()
+		for row := 0; row < 51; row++ {
+			for col := 0; col < nCols; col++ {
+				_ = sv.Table.GetCell(row, col)
+			}
+		}
+	}
+}
+
 // BenchmarkStuiViewRender_WithSearch measures Render() with an active search pattern
 // (adds per-row regex matching and per-cell highlight tracking).
 func BenchmarkStuiViewRender_WithSearch(b *testing.B) {

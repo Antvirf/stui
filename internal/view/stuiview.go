@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/antvirf/stui/internal/config"
@@ -73,6 +72,8 @@ func NewStuiView(
 	}
 
 	view.Table = tview.NewTable()
+	view.tableContent = &lazyTableContent{}
+	view.Table.SetContent(view.tableContent)
 	view.Table.
 		SetBorders(false). // Remove all borders
 		SetTitleAlign(tview.AlignLeft).
@@ -130,6 +131,7 @@ type StuiView struct {
 	// Data components
 	provider      model.DataProvider[*model.TableData]
 	data          *model.TableData
+	tableContent  *lazyTableContent
 	filter        string
 	lastRenderKey renderStateKey
 
@@ -167,21 +169,26 @@ func (s *StuiView) SetSearchEnabled(value bool) {
 	s.searchEnabled = value
 }
 
+func (s *StuiView) filterRowsByRegex(re *regexp.Regexp) ([][]model.CellValue, int) {
+	filteredCount := 0
+	filteredRows := make([][]model.CellValue, 0, len(s.data.Rows)/2)
+	for i, row := range s.data.Rows {
+		if re.MatchString(s.data.RowsAsSingleStrings[i]) {
+			filteredRows = append(filteredRows, row)
+			filteredCount++
+		}
+	}
+	return filteredRows, filteredCount
+}
+
 // Apply regex filter to current data and return only the matching rows
 func (s *StuiView) ApplyRegexSearchFilterToRows() ([][]model.CellValue, int, int64) {
 	searchFilterStartTime := time.Now()
 	filteredCount := s.data.Length()
 	filteredRows := s.data.Rows
 	if s.searchEnabled && *s.searchPattern != "" {
-		filteredCount = 0
 		if re, err := regexp.Compile("(?i)" + *s.searchPattern); err == nil {
-			filteredRows = make([][]model.CellValue, 0, len(s.data.Rows)/2)
-			for i, row := range s.data.Rows {
-				if re.MatchString(s.data.RowsAsSingleStrings[i]) {
-					filteredRows = append(filteredRows, row)
-					filteredCount++
-				}
-			}
+			filteredRows, filteredCount = s.filterRowsByRegex(re)
 		} else {
 			s.errorNotificationFunction(fmt.Sprintf("[red]Invalid search pattern: %v[white]", err))
 		}
@@ -252,132 +259,42 @@ func (s *StuiView) Render() {
 	}
 	s.lastRenderKey = key
 
-	s.Table.Clear()
-
 	totalCount := s.provider.Length()
-	searchFilterTime := int64(0)
-	filteredRows, filteredCount, searchFilterTime := s.ApplyRegexSearchFilterToRows()
+	searchFilterStart := time.Now()
+	filteredRows := s.data.Rows
+	filteredCount := s.data.Length()
+	var searchRegex *regexp.Regexp
+	if s.searchEnabled && *s.searchPattern != "" {
+		var err error
+		searchRegex, err = regexp.Compile("(?i)" + *s.searchPattern)
+		if err == nil {
+			filteredRows, filteredCount = s.filterRowsByRegex(searchRegex)
+		} else {
+			s.errorNotificationFunction(fmt.Sprintf("[red]Invalid search pattern: %v[white]", err))
+		}
+	}
+	searchFilterTime := time.Since(searchFilterStart).Milliseconds()
 	s.ApplySortingToRows(&filteredRows)
 
-	for col, header := range *s.data.Headers {
-		// If header is a divided type, clean it up
-		headerName := header.DisplayName
-
-		// Add sort indicator if this is the sorted column
-		if col == s.sortColumn {
-			if s.sortDirection > 0 {
-				headerName = "↑ " + headerName
-			} else {
-				headerName = "↓ " + headerName
-			}
-		}
-
-		// Pad header with spaces to maintain width
-		cell := tview.NewTableCell(headerName).
-			SetSelectable(false).
-			SetAlign(tview.AlignLeft).
-			SetTextColor(generalTextColor).
-			SetAttributes(tcell.AttrBold).
-			SetMaxWidth(len(header.DisplayName))
-
-		// Sort on click
-		cell.SetClickedFunc(func() bool {
-			s.headerClickFunction(col + 1)
-			return true
-		})
-
-		// Highlight sorted column header
-		if col == s.sortColumn {
-			cell.SetBackgroundColor(selectionColor)
-		} else {
-			cell.SetBackgroundColor(generalBackgroundColor)
-		}
-
-		s.Table.SetCell(0, col, cell)
+	var highlightRegex *regexp.Regexp
+	if s.searchEnabled && *s.searchPattern != "" && !config.DisableSearchHighlight && searchRegex != nil {
+		highlightRegex = searchRegex
 	}
 
-	// TODO: Move the regex compilation to searchbox.go
-	// and add the app/stuiview links as pointers to the regex instead of string
-	var searchPatternRegex *regexp.Regexp
-	searchPatternRegex, _ = regexp.Compile("(?i)" + *s.searchPattern)
-
-	// Row and cell-level processing: Text wrapping, colorization, etc.
-	for row, rowData := range filteredRows {
-		var colorizedColor tcell.Color
-		var shouldColorizeRow bool
-
-		// Check whether we should give this row a special color based on its state field
-		if len(rowData) > config.NodeViewColumnsStateIndex {
-			colorizedColor, shouldColorizeRow = GetStateColorMapping(rowData[config.NodeViewColumnsStateIndex].Display())
-		} else {
-			colorizedColor, shouldColorizeRow = generalBackgroundColor, false
-		}
-
-		// Pre-calculate row-level search matches (used for highlights) for efficiency
-		var matches [][]int
-		if s.searchEnabled && *s.searchPattern != "" && !config.DisableSearchHighlight && searchPatternRegex != nil {
-			var sb strings.Builder
-			for _, c := range rowData {
-				sb.WriteString(c.Display())
-			}
-			matches = searchPatternRegex.FindAllStringIndex(sb.String(), -1)
-		}
-
-		currentOffset := 0
-		matchIdx := 0
-		for col, cell := range rowData {
-			// Op 1: Text wrapping
-			colObject := (*s.data.Headers)[col]
-			cellText := cell.Display()
-			cellView := tview.NewTableCell(fmt.Sprintf("%-*s", colObject.Width, cellText)).
-				SetAlign(tview.AlignLeft).
-				SetExpansion(1)
-
-			// Op 2: Highlight search results
-			isMatched := false
-			cellEnd := currentOffset + len(cellText)
-			for i := matchIdx; i < len(matches); i++ {
-				m := matches[i]
-				if m[1] <= currentOffset {
-					matchIdx = i + 1
-					continue
-				}
-				if m[0] >= cellEnd {
-					break
-				}
-				isMatched = true
-				break
-			}
-
-			cellView.SetClickedFunc(func() bool {
-				s.cellClickFunction(cellText)
-				return true
-			})
-
-			if colObject.FullWidthColumn {
-				cellView.SetMaxWidth(0)
-			} else {
-				cellView.SetMaxWidth(colObject.Width)
-			}
-
-			_, isSelected := s.Selection[rowData[0].Display()]
-			colorizeTableCell(cellView, isSelected, isMatched, shouldColorizeRow, colorizedColor)
-
-			s.Table.SetCell(row+1, col, cellView)
-			currentOffset = cellEnd
-		}
+	if s.tableContent == nil {
+		s.tableContent = &lazyTableContent{}
+		s.Table.SetContent(s.tableContent)
 	}
-
-	// If no rows, set empty cells with spaces to maintain a nice looking column structure
-	if len(filteredRows) == 0 {
-		for col := range *s.data.Headers {
-			spaces := strings.Repeat(" ", 1)
-			s.Table.SetCell(1, col, tview.NewTableCell(spaces).
-				SetAlign(tview.AlignLeft).
-				SetMaxWidth(0).
-				SetExpansion(1))
-		}
-	}
+	s.tableContent.update(
+		s.data.Headers,
+		filteredRows,
+		highlightRegex,
+		&s.Selection,
+		s.sortColumn,
+		s.sortDirection,
+		s.cellClickFunction,
+		s.headerClickFunction,
+	)
 
 	// Callbacks
 	s.completeTitle = fmt.Sprintf(

@@ -127,22 +127,35 @@ func tableViewInputCapture(
 	detailsFunction func(string),
 ) func(*tcell.EventKey) *tcell.EventKey {
 	return func(event *tcell.EventKey) *tcell.EventKey {
-		// Get current table data based on which view we're in
-		// Passing this as a pointer will cause a nil pointer dereference
+		// Only fetch data when a key handler actually needs it: provider.Data()
+		// returns a full deep copy, so doing this for every key event is expensive.
 		var data *model.TableData
+		getData := func() *model.TableData {
+			if data != nil {
+				return data
+			}
+			switch view {
+			case a.NodesView.Table:
+				data = a.NodesProvider.Data()
+			case a.JobsView.Table:
+				data = a.JobsProvider.Data()
+			case a.SacctMgrView.Table:
+				data = a.SacctMgrProvider.Data()
+			case a.SacctView.Table:
+				data = a.SacctProvider.Data()
+			}
+			return data
+		}
+
 		var grid *tview.Grid
 		switch view {
 		case a.NodesView.Table:
-			data = a.NodesProvider.Data()
 			grid = a.NodesView.Grid
 		case a.JobsView.Table:
-			data = a.JobsProvider.Data()
 			grid = a.JobsView.Grid
 		case a.SacctMgrView.Table:
-			data = a.SacctMgrProvider.Data()
 			grid = a.SacctMgrView.Grid
 		case a.SacctView.Table:
-			data = a.SacctProvider.Data()
 			grid = a.SacctView.Grid
 		}
 		switch event.Rune() {
@@ -168,7 +181,7 @@ func tableViewInputCapture(
 			return nil
 		case ' ':
 			row, _ := view.GetSelection()
-			selectRow(a, view, row, selection, data.Length(), false)
+			selectRow(a, view, row, selection, getData().Length(), false)
 			// Hacky way to update selection counter immediately
 			a.PagesContainer.SetTitle(
 				hackyUpdateTitleWithSelectionCount(a.PagesContainer.GetTitle(), selection),
@@ -222,6 +235,9 @@ func tableViewInputCapture(
 			}
 			return nil
 		case 'y':
+			if len(*selection) > 0 {
+				data = getData()
+			}
 			if len(*selection) > 0 && data != nil {
 				var sb strings.Builder
 				for entryName := range *selection {
@@ -251,8 +267,9 @@ func tableViewInputCapture(
 		switch event.Key() {
 		case tcell.KeyCtrlA:
 			rows := view.GetRowCount()
+			dataLength := getData().Length()
 			for rowIndex := 1; rowIndex < rows; rowIndex++ {
-				selectRow(a, view, rowIndex, selection, data.Length(), true)
+				selectRow(a, view, rowIndex, selection, dataLength, true)
 			}
 			a.ShowNotification("[green]Ctrl+A: Select all visible rows[white]", 2*time.Second)
 
@@ -265,8 +282,9 @@ func tableViewInputCapture(
 
 		case tcell.KeyCtrlN:
 			rows := view.GetRowCount()
+			dataLength := getData().Length()
 			for rowIndex := 1; rowIndex < rows; rowIndex++ {
-				selectRow(a, view, rowIndex, selection, data.Length(), false)
+				selectRow(a, view, rowIndex, selection, dataLength, false)
 			}
 			// Hacky way to update selection counter immediately
 			a.PagesContainer.SetTitle(
@@ -292,6 +310,7 @@ func tableViewInputCapture(
 				a.ShowNotification("[green]Ctrl+G: Selection converted to node list filter[white]", 2*time.Second)
 			} else if a.GetCurrentPageName() == config.JOBS_PAGE || a.GetCurrentPageName() == config.SACCT_PAGE {
 				// Jobs page - get NodeList entry if it exists
+				data = getData()
 				nodesFilterForSwapping := []string{}
 				for entryName := range *selection {
 					dataRow, _ := data.GetRowAsMapById(entryName)

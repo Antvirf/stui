@@ -45,26 +45,29 @@ func convertRowsToRowsAsSingleStrings(rows [][]CellValue, headers *[]config.Colu
 		}
 	}
 
-	rowsAsStrings := []string{}
-	for _, row := range rows {
-		cells := make([]string, len(row))
-		for i, cell := range row {
-			cells[i] = cell.Display()
+	rowsAsStrings := make([]string, len(rows))
+	if len(rows) == 0 {
+		return rowsAsStrings
+	}
+
+	buf := make([]byte, 0, 256)
+	for r, row := range rows {
+		buf = buf[:0]
+		for _, cell := range row {
+			buf = append(buf, cell.Display()...)
 		}
-		rowStr := strings.Join(cells, "")
 
 		// Append expanded node lists for searchability
 		for _, idx := range nodeListIndices {
 			if idx < len(row) {
 				display := row[idx].Display()
 				if strings.Contains(display, "[") {
-					expanded := ExpandNodeList(display)
-					rowStr += expanded
+					buf = append(buf, ExpandNodeList(display)...)
 				}
 			}
 		}
 
-		rowsAsStrings = append(rowsAsStrings, rowStr)
+		rowsAsStrings[r] = string(buf)
 	}
 	return rowsAsStrings
 }
@@ -87,10 +90,13 @@ func (t *TableData) DeepCopy() *TableData {
 		rowsCopy[i] = rowCopy
 	}
 
+	rowsAsStringsCopy := make([]string, len(t.RowsAsSingleStrings))
+	copy(rowsAsStringsCopy, t.RowsAsSingleStrings)
+
 	return &TableData{
 		Headers:             copiedHeaders,
 		Rows:                rowsCopy,
-		RowsAsSingleStrings: convertRowsToRowsAsSingleStrings(rowsCopy, copiedHeaders),
+		RowsAsSingleStrings: rowsAsStringsCopy,
 	}
 }
 
