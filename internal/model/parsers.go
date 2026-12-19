@@ -49,11 +49,35 @@ func parseScontrolOutput(output string, plan *parsePlan) (entries [][]string) {
 			valStart := tokStart + eq + 1
 			valEnd := i
 			isReasonRest := false
-			if key == "Reason" && !strings.ContainsRune(line[i:], '=') {
-				// Reason is the last field and may contain arbitrary whitespace.
-				valEnd = len(line)
+			if key == "Reason" {
+				// Reason is free text and may contain arbitrary whitespace.
+				// It is not necessarily the last field: optional fields such as
+				// Comment, Extra and ReservationName can follow it on the same line.
+				// Scan forward for the next key=value field to find where the
+				// reason ends.
 				isReasonRest = true
-				i = len(line)
+				valEnd = len(line)
+				for j := i; j < len(line); {
+					for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+						j++
+					}
+					if j >= len(line) {
+						break
+					}
+					nextStart := j
+					for j < len(line) && line[j] != ' ' && line[j] != '\t' {
+						j++
+					}
+					nextEq := strings.IndexByte(line[nextStart:j], '=')
+					if nextEq > 0 && isScontrolFieldKey(line[nextStart:nextStart+nextEq]) {
+						valEnd = nextStart
+						i = nextStart
+						break
+					}
+				}
+				if valEnd == len(line) {
+					i = len(line)
+				}
 			}
 			if slot, ok := plan.keyIndexes[key]; ok {
 				value := line[valStart:valEnd]
@@ -69,6 +93,24 @@ func parseScontrolOutput(output string, plan *parsePlan) (entries [][]string) {
 		}
 	}
 	return entries
+}
+
+// isScontrolFieldKey reports whether s looks like a field key emitted by
+// scontrol (e.g. "ReservationName", "TLSCertTokenSet", "MCS_label").
+func isScontrolFieldKey(s string) bool {
+	if s == "" || s[0] < 'A' || s[0] > 'Z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'A' && c <= 'Z') ||
+			(c >= 'a' && c <= 'z') ||
+			(c >= '0' && c <= '9') ||
+			c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // parseScontrolJobsOutput parses the scontrol show job output into rows

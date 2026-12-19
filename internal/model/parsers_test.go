@@ -52,6 +52,16 @@ func TestParseScontrolOutput_ReasonWithSpaces(t *testing.T) {
 	assert.Equal(t, "Not responding to ping", rowValue(t, plan, entries[0], "Reason"))
 }
 
+func TestParseScontrolOutput_ReasonFollowedByReservation(t *testing.T) {
+	plan := testPlan("NodeName", "Reason", "ReservationName")
+	input := "NodeName=n1 Reason=Not responding   to ping [user@2025-01-01T00:00:00] ReservationName=resv1\n"
+	entries := parseScontrolOutput(input, plan)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "n1", rowValue(t, plan, entries[0], "NodeName"))
+	assert.Equal(t, "Not responding to ping [user@2025-01-01T00:00:00]", rowValue(t, plan, entries[0], "Reason"))
+	assert.Equal(t, "resv1", rowValue(t, plan, entries[0], "ReservationName"))
+}
+
 func TestParseScontrolOutput_Jobs(t *testing.T) {
 	data := readTestData(t, "jobs.txt")
 	plan := testPlan("JobId", "JobName", "JobState", "Partition")
