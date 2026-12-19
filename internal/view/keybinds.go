@@ -200,7 +200,7 @@ func tableViewInputCapture(
 			row, _ := view.GetSelection()
 			selectRow(a, view, row, selection, getData().Length(), false)
 			// Hacky way to update selection counter immediately
-			a.PagesContainer.SetTitle(
+			a.SetPageTitle(
 				hackyUpdateTitleWithSelectionCount(a.PagesContainer.GetTitle(), selection),
 			)
 			return nil
@@ -295,7 +295,7 @@ func tableViewInputCapture(
 			a.ShowNotification("[green]Ctrl+A: Select all visible rows[white]", 2*time.Second)
 
 			// Hacky way to update selection counter immediately
-			a.PagesContainer.SetTitle(
+			a.SetPageTitle(
 				hackyUpdateTitleWithSelectionCount(a.PagesContainer.GetTitle(), selection),
 			)
 
@@ -308,7 +308,7 @@ func tableViewInputCapture(
 				selectRow(a, view, rowIndex, selection, dataLength, false)
 			}
 			// Hacky way to update selection counter immediately
-			a.PagesContainer.SetTitle(
+			a.SetPageTitle(
 				hackyUpdateTitleWithSelectionCount(a.PagesContainer.GetTitle(), selection),
 			)
 			a.ShowNotification("[green]Ctrl+N: Invert selection[white]", 2*time.Second)
