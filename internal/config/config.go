@@ -71,7 +71,7 @@ var (
 )
 
 const (
-	STUI_VERSION       = "0.19.1"
+	STUI_VERSION       = "0.20.0"
 	KEYBOARD_SHORTCUTS = `GENERAL SHORTCUTS
 1        Switch to Nodes view (scontrol)
 2        Switch to Jobs view (scontrol)
